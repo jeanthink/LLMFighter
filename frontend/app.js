@@ -1,5 +1,5 @@
 /**
- * LLMFighter — Frontend Application
+ * LLM Battleship Sim — Frontend Application
  *
  * Architecture:
  *   GameState        — tracks both boards and game metadata
@@ -271,8 +271,22 @@ class BoardRenderer {
             const cell = this.getCell(boardId, row, col);
             if (!cell) return;
             cell.classList.add('hit', 'sunk');
+            cell.classList.remove('ship');
             const content = cell.querySelector('.cell-content');
             if (content) content.textContent = '💀';
+        });
+    }
+
+    /** Render viewer-only ship positions on a board (spectator view) */
+    static renderShips(boardId, ships) {
+        if (!ships) return;
+        ships.forEach(ship => {
+            (ship.positions || []).forEach(([row, col]) => {
+                const cell = this.getCell(boardId, row, col);
+                if (!cell) return;
+                cell.classList.add('ship');
+                cell.dataset.shipName = ship.name || '';
+            });
         });
     }
 
@@ -588,6 +602,81 @@ class ChatFeed {
 }
 
 // =============================================================================
+// BattleTicker — scrolling bottom bar for battle events
+// =============================================================================
+
+class BattleTicker {
+    constructor() {
+        this.el = document.getElementById('battle-ticker');
+        this._messages = [];
+    }
+
+    push(msg) {
+        this._messages.push(msg);
+        if (this._messages.length > 30) this._messages.shift();
+        this._render();
+    }
+
+    _render() {
+        if (!this.el) return;
+        const text = this._messages.join('   ◆   ');
+        this.el.textContent = text;
+        // Reset animation so new text starts from the right each time
+        this.el.style.animation = 'none';
+        void this.el.offsetWidth;
+        const duration = Math.max(14, text.length * 0.16);
+        this.el.style.animation = `tickerScroll ${duration}s linear`;
+        // When animation ends, replay if there are messages
+        this.el.onanimationend = () => {
+            if (this._messages.length > 0) this._render();
+        };
+    }
+}
+
+// =============================================================================
+// Battle Log — right-side live trace panel
+// =============================================================================
+
+class BattleLog {
+    constructor() {
+        this.feed = document.getElementById('battle-log-feed');
+        this._count = 0;
+    }
+
+    add(type, icon, text) {
+        if (!this.feed) return;
+
+        // Remove placeholder on first real entry
+        if (this._count === 0) {
+            const placeholder = this.feed.querySelector('.system');
+            if (placeholder) placeholder.remove();
+        }
+        this._count++;
+
+        const entry = document.createElement('div');
+        entry.className = `blog-entry ${type} new-flash`;
+
+        const iconEl = document.createElement('span');
+        iconEl.className = 'blog-entry-icon';
+        iconEl.textContent = icon;
+
+        const textEl = document.createElement('span');
+        textEl.className = 'blog-entry-text';
+        textEl.textContent = text;
+
+        entry.appendChild(iconEl);
+        entry.appendChild(textEl);
+        this.feed.appendChild(entry);
+
+        // Remove flash class after animation
+        setTimeout(() => entry.classList.remove('new-flash'), 600);
+
+        // Auto-scroll to latest entry
+        this.feed.scrollTop = this.feed.scrollHeight;
+    }
+}
+
+// =============================================================================
 // Controls
 // =============================================================================
 
@@ -713,12 +802,14 @@ class Controls {
 // Main App
 // =============================================================================
 
-class LLMFighterApp {
+class LLMBattleshipApp {
     constructor() {
         this.state   = new GameState();
         this.queue   = new AnimationQueue();
         this.wsm     = new WebSocketManager((msg) => this._handleMessage(msg));
         this.chat    = new ChatFeed();
+        this.ticker  = new BattleTicker();
+        this.log     = new BattleLog();
         this.effects = new EffectsEngine();
     }
 
@@ -736,7 +827,7 @@ class LLMFighterApp {
         });
 
         Controls.setStatusBar('AWAITING ORDERS');
-        console.log('[LLMFighter] Frontend initialized');
+        console.log('[LLM Battleship Sim] Frontend initialized');
     }
 
     // -------------------------------------------------------------------------
@@ -794,11 +885,13 @@ class LLMFighterApp {
             Controls.setEngageButtonState(true);
             Controls.setDeployButtonState(false);
 
-            this.chat.addMessage('system', null, `⚓ Fleets deployed. ${name1} vs ${name2}. Awaiting battle orders...`);
+            this.ticker.push(`⚓ Fleets deployed — ${name1} vs ${name2}`);
+            this.log.add('system', '⚓', `Fleets deployed — ${name1} vs ${name2}`);
+            this.log.add('system', '🛡️', 'Both commanders have positioned their fleets');
 
         } catch (err) {
             console.error('[App] Deploy fleet failed:', err);
-            this.chat.addMessage('system', null, `⚠️ Failed to deploy fleet: ${err.message}`);
+            this.ticker.push(`⚠️ Failed to deploy fleet: ${err.message}`);
             Controls.setDeployButtonState(false);
         }
     }
@@ -825,11 +918,12 @@ class LLMFighterApp {
             this.state.status = 'playing';
             Controls.setStatusBar('BATTLE IN PROGRESS', 'active');
             this.chat.setLive(true);
-            this.chat.addMessage('system', null, '⚔️ Battle commenced! May the best AI win.');
+            this.ticker.push('⚔️ Battle commenced! May the best AI win.');
+            this.log.add('system', '⚔️', 'Battle commenced — may the best AI win');
 
         } catch (err) {
             console.error('[App] Start battle failed:', err);
-            this.chat.addMessage('system', null, `⚠️ Failed to start battle: ${err.message}`);
+            this.ticker.push(`⚠️ Failed to start battle: ${err.message}`);
             Controls.setEngageButtonState(true);
             Controls.setDeployButtonState(false);
         }
@@ -874,7 +968,15 @@ class LLMFighterApp {
             : (data.player2?.name || 'Player 2');
 
         Controls.setTurnDisplay(0, firstPlayerName);
-        this.chat.addMessage('system', null, `🎯 ${firstPlayerName} fires first!`);
+        // Render spectator ship positions on both boards
+        if (data.player1_ships) BoardRenderer.renderShips('board1', data.player1_ships);
+        if (data.player2_ships) BoardRenderer.renderShips('board2', data.player2_ships);
+        this.ticker.push(`🎯 ${firstPlayerName} fires first!`);
+
+        const p1 = data.player1?.name || 'Player 1';
+        const p2 = data.player2?.name || 'Player 2';
+        this.log.add('system', '⚓', `${p1} vs ${p2} — battle begins`);
+        this.log.add('system', '🎯', `${firstPlayerName} has the first shot`);
     }
 
     _onMoveMade(data) {
@@ -919,16 +1021,27 @@ class LLMFighterApp {
             // 4. Ship sunk: update fleet panel
             if (isSunk && ship_name) {
                 Controls.markShipSunk(defenderId, ship_name);
-                // If server sends positions, we'd call BoardRenderer.markShipSunk
                 if (data.ship_positions) {
                     BoardRenderer.markShipSunk(targetBoard, data.ship_positions);
                 }
-                this.chat.addMessage(
-                    'system', null,
-                    `💀 ${ship_name} DESTROYED! ${player === 'player1'
-                        ? (this.state.player1?.name || 'Player 1')
-                        : (this.state.player2?.name || 'Player 2')} scores a kill!`
-                );
+                const attackerName = player === 'player1'
+                    ? (this.state.player1?.name || 'Player 1')
+                    : (this.state.player2?.name || 'Player 2');
+                this.ticker.push(`💀 ${ship_name} DESTROYED! ${attackerName} scores a kill!`);
+                this.log.add('sunk', '💀', `${attackerName} sinks the ${ship_name}!`);
+            } else {
+                const colLabel = COL_LABELS[col] || col;
+                const rowLabel = ROW_LABELS[row] || (row + 1);
+                const attackerName = player === 'player1'
+                    ? (this.state.player1?.name || 'P1')
+                    : (this.state.player2?.name || 'P2');
+                if (result === 'hit') {
+                    this.ticker.push(`🔥 ${attackerName} hits at ${colLabel}${rowLabel}!`);
+                    this.log.add('hit', '🔥', `${attackerName} scores a hit at ${colLabel}${rowLabel}`);
+                } else {
+                    this.ticker.push(`💧 ${attackerName} misses at ${colLabel}${rowLabel}`);
+                    this.log.add('miss', '💧', `${attackerName} fires at ${colLabel}${rowLabel} — miss`);
+                }
             }
 
             // 5. Update game state
@@ -952,6 +1065,9 @@ class LLMFighterApp {
             ? (this.state.player1?.name || 'Player 1')
             : (this.state.player2?.name || 'Player 2');
         this.chat.addMessage(data.player, data.player_name || playerName, data.message, data.timestamp);
+        // Trim to ~60 chars for the log
+        const preview = data.message.length > 60 ? data.message.slice(0, 57) + '…' : data.message;
+        this.log.add('chat', '💬', `${data.player_name || playerName}: "${preview}"`);
     }
 
     _onMetricsUpdate(data) {
@@ -970,10 +1086,9 @@ class LLMFighterApp {
             Controls.setDeployButtonState(false);
             this.chat.setLive(false);
 
-            this.chat.addMessage(
-                'system', null,
-                `🏆 ${data.winner_name} wins in ${data.total_turns} turns! ${data.reason || ''}`
-            );
+            this.ticker.push(`🏆 ${data.winner_name} wins in ${data.total_turns} turns! ${data.reason || ''}`);
+            this.log.add('victory', '🏆', `${data.winner_name} wins in ${data.total_turns} turns!`);
+            if (data.reason) this.log.add('system', '📋', data.reason);
 
             // Short delay then show overlay
             await new Promise(r => setTimeout(r, 1200));
@@ -985,7 +1100,8 @@ class LLMFighterApp {
 
     _onError(data) {
         console.error('[Game error]', data.message, data.details);
-        this.chat.addMessage('system', null, `⚠️ ${data.message}`);
+        this.ticker.push(`⚠️ ${data.message}`);
+        this.log.add('alert', '⚠️', data.message);
     }
 
     // -------------------------------------------------------------------------
@@ -1007,7 +1123,7 @@ class LLMFighterApp {
 // Bootstrap
 // =============================================================================
 
-const app = new LLMFighterApp();
+const app = new LLMBattleshipApp();
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => app.init());

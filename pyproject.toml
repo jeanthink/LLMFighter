@@ -1,3 +1,11 @@
+[project]
+name = "llmfighter"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "uvicorn>=0.42.0",
+]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]

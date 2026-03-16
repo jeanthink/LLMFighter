@@ -355,6 +355,16 @@ class GameEngine:
         """Get minimal player info for events."""
         return PlayerInfo(id=player.id, name=player.name, model=player.model)
 
+    def get_player_ship_positions(self, player: Player) -> List[dict]:
+        """Return each ship's name and positions as [[row, col], ...] for viewer broadcast."""
+        return [
+            {
+                "name": ship.name,
+                "positions": [[r, c] for r, c in ship.positions]
+            }
+            for ship in player.ships
+        ]
+
 
 # Global game engine instance
 game_engine = GameEngine()

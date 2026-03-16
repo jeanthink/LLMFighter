@@ -45,3 +45,23 @@
 
 **All 6 backend bugs validated by 155 passing tests. Backend production-ready.**
 
+### Session 2 — Ship position events for viewer
+
+**Problem:** `GameStartedEvent` had no ship layout data — frontend received player info but couldn't render fleets on the boards.
+
+**What I added:**
+
+1. **`GameStartedEvent`** — two new fields:
+   - `player1_ships: List[dict]` — `[{"name": "Carrier", "positions": [[r,c], ...]}, ...]`
+   - `player2_ships: List[dict]`
+   Both viewer-only; hidden-board constraint (LLMs never see opponent ships) is untouched.
+
+2. **`MoveMadeEvent`** — one new optional field:
+   - `ship_positions: Optional[List[List[int]]]` — `[[row, col], ...]` populated only when `ship_sunk=true`, otherwise `null`.
+
+3. **`GameEngine.get_player_ship_positions(player)`** — new method that reads `player.ships` and serializes positions as `[[row, col]]` lists (not tuples) for JSON compatibility.
+
+4. **`main.py`** — both `GameStartedEvent` broadcasts (game loop start AND late-join WebSocket reconnect) now pass `player1_ships`/`player2_ships`. `MoveMadeEvent` now looks up the sunk ship from the opponent's ship list and sets `ship_positions`.
+
+**Key constraint:** These fields go only to viewer WebSocket messages. `HiddenBoardView` (LLM-facing) is unchanged — hidden-board rule intact.
+

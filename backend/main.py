@@ -11,7 +11,7 @@ import os
 import asyncio
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Set
+from typing import Dict, Set, Any
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
@@ -23,17 +23,17 @@ from dotenv import load_dotenv
 from .models import (
     NewGameRequest, NewGameResponse, GameStateResponse,
     GameStartedEvent, MoveMadeEvent, ChatMessage, GameOverEvent,
-    MetricsUpdateEvent, ErrorEvent, PlayerInfo, GameStatus
+    MetricsUpdateEvent, ErrorEvent, PlayerInfo, GameStatus, HiddenBoardView
 )
 from .game import game_engine
-from .llm_client import create_llm_player, get_display_name
+from .llm_client import create_llm_player, get_display_name, LLMPlayer
 from .metrics import metrics_tracker
 
 # Load environment variables
 load_dotenv()
 
 # Configuration
-TURN_DELAY_MS = int(os.getenv("TURN_DELAY_MS", "1500"))
+TURN_DELAY_MS = int(os.getenv("TURN_DELAY_MS", "0"))
 MAX_MOVE_RETRIES = int(os.getenv("MAX_MOVE_RETRIES", "3"))
 
 # WebSocket connection manager
@@ -207,7 +207,9 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str):
                     game_id=game.game_id,
                     player1=game_engine.get_player_info(game.player1),
                     player2=game_engine.get_player_info(game.player2),
-                    first_player=game.current_player_id
+                    first_player=game.current_player_id,
+                    player1_ships=game_engine.get_player_ship_positions(game.player1),
+                    player2_ships=game_engine.get_player_ship_positions(game.player2),
                 ).model_dump()
             )
         
@@ -263,16 +265,32 @@ async def game_loop(game_id: str):
         game_id=game.game_id,
         player1=game_engine.get_player_info(game.player1),
         player2=game_engine.get_player_info(game.player2),
-        first_player=game.current_player_id
+        first_player=game.current_player_id,
+        player1_ships=game_engine.get_player_ship_positions(game.player1),
+        player2_ships=game_engine.get_player_ship_positions(game.player2),
     ).model_dump())
     
     # Initial metrics broadcast
     metrics_update = metrics_tracker.get_metrics_update(game)
     await manager.broadcast(game_id, metrics_update.model_dump())
     
-    # Small delay before first move
-    await asyncio.sleep(TURN_DELAY_MS / 1000)
-    
+    # Sequential prefetch — await P1 then P2 before the loop so the game never
+    # stalls mid-battle waiting for API calls. Sequential avoids concurrent-request
+    # rate limits (some models allow only 1 in-flight request at a time).
+    async def _prefetch_player(llm: LLMPlayer, hidden_view: HiddenBoardView, player: Any) -> None:
+        try:
+            r, c, msg, _ = await llm.make_move(
+                hidden_view, player.shots_fired, game.chat_history, 1
+            )
+            llm._move_queue.insert(0, (r, c, msg))
+        except Exception:
+            pass  # game loop will make its own API call on demand
+
+    p1_hidden = game_engine.get_hidden_board_view(game, game.player1.id)
+    p2_hidden = game_engine.get_hidden_board_view(game, game.player2.id)
+    await _prefetch_player(llm_player1, p1_hidden, game.player1)
+    await _prefetch_player(llm_player2, p2_hidden, game.player2)
+
     # Main game loop
     while game.status == GameStatus.IN_PROGRESS:
         current_player = game.get_current_player()
@@ -321,6 +339,14 @@ async def game_loop(game_id: str):
         next_player_id = "player2" if current_player.id == "player1" else "player1"
         
         # Broadcast move
+        opponent_for_move = game.get_opponent(current_player.id)
+        sunk_ship_positions = None
+        if ship_sunk and ship_name:
+            for ship in opponent_for_move.ships:
+                if ship.name == ship_name and ship.is_sunk:
+                    sunk_ship_positions = [[r, c] for r, c in ship.positions]
+                    break
+
         move_event = MoveMadeEvent(
             player=current_player.id,
             player_name=current_player.name,
@@ -329,6 +355,7 @@ async def game_loop(game_id: str):
             result=result,
             ship_name=ship_name,
             ship_sunk=ship_sunk,
+            ship_positions=sunk_ship_positions,
             next_player=next_player_id,
             turn_number=game.turn_count
         )

@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>⚓ LLMFighter — Naval AI Combat</title>
+    <title>⚓ LLM Battleship Sim</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚓</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
@@ -18,38 +19,97 @@
     </div>
 
     <div class="app-container">
-        <!-- Header -->
+        <div class="main-content">
+        <!-- Top Bar: title only -->
+        <div class="top-bar">
         <header class="game-header">
             <div class="header-scanline"></div>
             <h1 class="title">
                 <span class="title-anchor">⚓</span>
-                <span class="title-llm">LLM</span><span class="title-fighter">FIGHTER</span>
+                <span class="title-llm">LLM</span><span class="title-fighter"> BATTLESHIP SIM</span>
                 <span class="title-anchor">⚓</span>
             </h1>
             <p class="subtitle">Naval Battleship &bull; AI vs AI Combat</p>
             <div class="header-glow-line"></div>
         </header>
+        </div><!-- /.top-bar -->
 
-        <!-- Game Status Bar -->
-        <div class="status-bar">
-            <div class="status-left">
-                <div class="status-indicator" id="status-indicator">
-                    <span class="status-dot"></span>
-                    <span class="status-text" id="status-text">AWAITING ORDERS</span>
+        <!-- Config Row: Combat Comms + Fleet Config -->
+        <div class="bottom-row">
+            <!-- Chat Feed -->
+            <aside class="chat-panel">
+                <div class="chat-header">
+                    <span class="chat-icon">💬</span>
+                    <h3 class="chat-title">COMMANDER COMMS</h3>
+                    <div class="chat-live-dot"></div>
                 </div>
-            </div>
-            <div class="status-center">
-                <div class="turn-display" id="turn-display">
-                    <span class="turn-label">TURN</span>
-                    <span class="turn-number" id="turn-count">—</span>
-                    <span class="turn-player" id="turn-player-name"></span>
+                <div class="chat-feed" id="chat-feed">
+                    <div class="chat-message system">
+                        <span class="chat-text">Waiting for commanders to speak…</span>
+                    </div>
                 </div>
-            </div>
-            <div class="status-right">
-                <div class="radar-ping" id="radar-ping">
-                    <div class="radar-ring"></div>
-                    <div class="radar-ring r2"></div>
-                    <div class="radar-dot"></div>
+            </aside>
+
+            <!-- Control Panel -->
+            <div class="control-panel">
+                <div class="control-panel-title">FLEET CONFIGURATION</div>
+                <div class="model-selectors">
+                    <div class="model-select">
+                        <label for="model1" class="model-label">
+                            <span class="model-label-icon">🚢</span> COMMANDER 1
+                        </label>
+                        <select id="model1" class="model-dropdown">
+                            <option value="openai/gpt-4o">GPT-4o</option>
+                            <option value="openai/gpt-4-turbo">GPT-4 Turbo</option>
+                            <option value="openai/gpt-3.5-turbo">GPT-3.5 Turbo</option>
+                            <option value="anthropic/claude-3-5-sonnet-20241022">Claude 3.5 Sonnet</option>
+                            <option value="anthropic/claude-3-opus-20240229">Claude 3 Opus</option>
+                            <option value="anthropic/claude-3-haiku-20240307">Claude 3 Haiku</option>
+                            <optgroup label="GitHub Models (free tier)">
+                                <option value="github/gpt-4o">GPT-4o (GitHub)</option>
+                                <option value="github/gpt-4o-mini">GPT-4o Mini (GitHub)</option>
+                                <option value="github/Meta-Llama-3.1-405B-Instruct">Llama 3.1 405B (GitHub)</option>
+                                <option value="github/Meta-Llama-3.1-8B-Instruct">Llama 3.1 8B (GitHub)</option>
+                                <option value="github/grok-3">Grok 3 (GitHub)</option>
+                                <option value="github/grok-3-mini">Grok 3 Mini (GitHub)</option>
+                            </optgroup>
+                        </select>
+                    </div>
+                    <div class="model-select">
+                        <label for="model2" class="model-label">
+                            <span class="model-label-icon">🏴‍☠️</span> COMMANDER 2
+                        </label>
+                        <select id="model2" class="model-dropdown">
+                            <option value="anthropic/claude-3-5-sonnet-20241022" selected>Claude 3.5 Sonnet</option>
+                            <option value="anthropic/claude-3-opus-20240229">Claude 3 Opus</option>
+                            <option value="anthropic/claude-3-haiku-20240307">Claude 3 Haiku</option>
+                            <option value="openai/gpt-4o">GPT-4o</option>
+                            <option value="openai/gpt-4-turbo">GPT-4 Turbo</option>
+                            <option value="openai/gpt-3.5-turbo">GPT-3.5 Turbo</option>
+                            <optgroup label="GitHub Models (free tier)">
+                                <option value="github/gpt-4o">GPT-4o (GitHub)</option>
+                                <option value="github/gpt-4o-mini">GPT-4o Mini (GitHub)</option>
+                                <option value="github/Meta-Llama-3.1-405B-Instruct">Llama 3.1 405B (GitHub)</option>
+                                <option value="github/Meta-Llama-3.1-8B-Instruct">Llama 3.1 8B (GitHub)</option>
+                                <option value="github/grok-3">Grok 3 (GitHub)</option>
+                                <option value="github/grok-3-mini">Grok 3 Mini (GitHub)</option>
+                            </optgroup>
+                        </select>
+                    </div>
+                </div>
+                <div class="action-buttons">
+                    <button class="btn btn-deploy" id="btn-new-game">
+                        <span class="btn-icon">🚀</span>
+                        DEPLOY FLEET
+                    </button>
+                    <button class="btn btn-engage" id="btn-start" disabled>
+                        <span class="btn-icon">⚔️</span>
+                        ENGAGE!
+                    </button>
+                </div>
+                <div class="connection-status" id="connection-status">
+                    <span class="conn-dot" id="conn-dot"></span>
+                    <span class="conn-text" id="conn-text">OFFLINE</span>
                 </div>
             </div>
         </div>
@@ -60,7 +120,7 @@
             <!-- Player 1 Section -->
             <section class="player-section player1-section" id="player1-section">
                 <div class="player-header">
-                    <div class="player-avatar p1-avatar">🤖</div>
+                    <div class="player-avatar p1-avatar">🚢</div>
                     <div class="player-info">
                         <h2 class="player-name" id="player1-name">—</h2>
                         <span class="player-model" id="player1-model">Select model below</span>
@@ -80,11 +140,11 @@
                 <div class="ships-status" id="player1-ships">
                     <div class="ships-label">FLEET STATUS</div>
                     <div class="ship-icons" id="player1-ship-icons">
-                        <span class="ship-icon" data-ship="Carrier" title="Carrier (5)">🚢</span>
-                        <span class="ship-icon" data-ship="Battleship" title="Battleship (4)">🛥️</span>
-                        <span class="ship-icon" data-ship="Cruiser" title="Cruiser (3)">⛵</span>
-                        <span class="ship-icon" data-ship="Submarine" title="Submarine (3)">🤿</span>
-                        <span class="ship-icon" data-ship="Destroyer" title="Destroyer (2)">🚤</span>
+                        <span class="ship-icon" data-ship="Carrier"><span class="ship-dot">●</span><span class="ship-name">CARRIER</span><span class="ship-size">·5</span></span>
+                        <span class="ship-icon" data-ship="Battleship"><span class="ship-dot">●</span><span class="ship-name">BATTLESHIP</span><span class="ship-size">·4</span></span>
+                        <span class="ship-icon" data-ship="Cruiser"><span class="ship-dot">●</span><span class="ship-name">CRUISER</span><span class="ship-size">·3</span></span>
+                        <span class="ship-icon" data-ship="Submarine"><span class="ship-dot">●</span><span class="ship-name">SUBMARINE</span><span class="ship-size">·3</span></span>
+                        <span class="ship-icon" data-ship="Destroyer"><span class="ship-dot">●</span><span class="ship-name">DESTROYER</span><span class="ship-size">·2</span></span>
                     </div>
                 </div>
 
@@ -145,7 +205,7 @@
             <!-- Player 2 Section -->
             <section class="player-section player2-section" id="player2-section">
                 <div class="player-header">
-                    <div class="player-avatar p2-avatar">🤖</div>
+                    <div class="player-avatar p2-avatar">🏴‍☠️</div>
                     <div class="player-info">
                         <h2 class="player-name" id="player2-name">—</h2>
                         <span class="player-model" id="player2-model">Select model below</span>
@@ -165,11 +225,11 @@
                 <div class="ships-status" id="player2-ships">
                     <div class="ships-label">FLEET STATUS</div>
                     <div class="ship-icons" id="player2-ship-icons">
-                        <span class="ship-icon" data-ship="Carrier" title="Carrier (5)">🚢</span>
-                        <span class="ship-icon" data-ship="Battleship" title="Battleship (4)">🛥️</span>
-                        <span class="ship-icon" data-ship="Cruiser" title="Cruiser (3)">⛵</span>
-                        <span class="ship-icon" data-ship="Submarine" title="Submarine (3)">🤿</span>
-                        <span class="ship-icon" data-ship="Destroyer" title="Destroyer (2)">🚤</span>
+                        <span class="ship-icon" data-ship="Carrier"><span class="ship-dot">●</span><span class="ship-name">CARRIER</span><span class="ship-size">·5</span></span>
+                        <span class="ship-icon" data-ship="Battleship"><span class="ship-dot">●</span><span class="ship-name">BATTLESHIP</span><span class="ship-size">·4</span></span>
+                        <span class="ship-icon" data-ship="Cruiser"><span class="ship-dot">●</span><span class="ship-name">CRUISER</span><span class="ship-size">·3</span></span>
+                        <span class="ship-icon" data-ship="Submarine"><span class="ship-dot">●</span><span class="ship-name">SUBMARINE</span><span class="ship-size">·3</span></span>
+                        <span class="ship-icon" data-ship="Destroyer"><span class="ship-dot">●</span><span class="ship-name">DESTROYER</span><span class="ship-size">·2</span></span>
                     </div>
                 </div>
 
@@ -218,70 +278,30 @@
             </section>
         </main>
 
-        <!-- Bottom Row: Chat + Controls -->
-        <div class="bottom-row">
-            <!-- Chat Feed -->
-            <aside class="chat-panel">
-                <div class="chat-header">
-                    <span class="chat-icon">📡</span>
-                    <h3 class="chat-title">COMBAT COMMS</h3>
-                    <div class="chat-live-dot"></div>
-                </div>
-                <div class="chat-feed" id="chat-feed">
-                    <div class="chat-message system">
-                        <span class="chat-text">⚓ Naval combat system online. Configure fleet and deploy.</span>
-                    </div>
-                </div>
-            </aside>
+        <!-- Battle Ticker -->
+        <div class="battle-ticker-bar">
+            <span class="battle-ticker-label">⚔ BATTLE LOG</span>
+            <div class="battle-ticker-track">
+                <span class="battle-ticker-content" id="battle-ticker">Awaiting battle orders…</span>
+            </div>
+        </div><!-- /.battle-ticker-bar -->
+        </div><!-- /.main-content -->
 
-            <!-- Control Panel -->
-            <div class="control-panel">
-                <div class="control-panel-title">FLEET CONFIGURATION</div>
-                <div class="model-selectors">
-                    <div class="model-select">
-                        <label for="model1" class="model-label">
-                            <span class="model-label-icon">🤖</span> COMMANDER 1
-                        </label>
-                        <select id="model1" class="model-dropdown">
-                            <option value="openai/gpt-4o">GPT-4o</option>
-                            <option value="openai/gpt-4-turbo">GPT-4 Turbo</option>
-                            <option value="openai/gpt-3.5-turbo">GPT-3.5 Turbo</option>
-                            <option value="anthropic/claude-3-5-sonnet-20241022">Claude 3.5 Sonnet</option>
-                            <option value="anthropic/claude-3-opus-20240229">Claude 3 Opus</option>
-                            <option value="anthropic/claude-3-haiku-20240307">Claude 3 Haiku</option>
-                        </select>
-                    </div>
-                    <div class="model-vs-sep">⚔️</div>
-                    <div class="model-select">
-                        <label for="model2" class="model-label">
-                            <span class="model-label-icon">🤖</span> COMMANDER 2
-                        </label>
-                        <select id="model2" class="model-dropdown">
-                            <option value="anthropic/claude-3-5-sonnet-20241022" selected>Claude 3.5 Sonnet</option>
-                            <option value="anthropic/claude-3-opus-20240229">Claude 3 Opus</option>
-                            <option value="anthropic/claude-3-haiku-20240307">Claude 3 Haiku</option>
-                            <option value="openai/gpt-4o">GPT-4o</option>
-                            <option value="openai/gpt-4-turbo">GPT-4 Turbo</option>
-                            <option value="openai/gpt-3.5-turbo">GPT-3.5 Turbo</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="action-buttons">
-                    <button class="btn btn-deploy" id="btn-new-game">
-                        <span class="btn-icon">🚀</span>
-                        DEPLOY FLEET
-                    </button>
-                    <button class="btn btn-engage" id="btn-start" disabled>
-                        <span class="btn-icon">⚔️</span>
-                        ENGAGE!
-                    </button>
-                </div>
-                <div class="connection-status" id="connection-status">
-                    <span class="conn-dot" id="conn-dot"></span>
-                    <span class="conn-text" id="conn-text">OFFLINE</span>
+        <!-- Battle Log — right-side full-height panel -->
+        <aside class="battle-log-panel" id="battle-log-panel">
+            <div class="blog-header">
+                <span class="blog-icon">📡</span>
+                <span class="blog-title">BATTLE LOG</span>
+                <div class="blog-live-dot"></div>
+            </div>
+            <div class="blog-feed" id="battle-log-feed">
+                <div class="blog-entry system">
+                    <span class="blog-entry-icon">⚓</span>
+                    <span class="blog-entry-text">Systems online. Awaiting engagement…</span>
                 </div>
             </div>
-        </div>
+        </aside>
+
     </div>
 
     <!-- Winner Overlay -->

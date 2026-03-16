@@ -213,6 +213,8 @@ class GameStartedEvent(BaseModel):
     player1: PlayerInfo
     player2: PlayerInfo
     first_player: str
+    player1_ships: List[dict] = Field(default_factory=list)  # [{"name": "Carrier", "positions": [[r,c], ...]}, ...]
+    player2_ships: List[dict] = Field(default_factory=list)
 
 
 class MoveMadeEvent(BaseModel):
@@ -225,6 +227,7 @@ class MoveMadeEvent(BaseModel):
     result: ShotResult
     ship_name: Optional[str] = None
     ship_sunk: bool = False
+    ship_positions: Optional[List[List[int]]] = None  # [[row, col], ...] for sunk ship cells
     next_player: str
     turn_number: int
 
