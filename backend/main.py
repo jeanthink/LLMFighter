@@ -26,7 +26,7 @@ from .models import (
     MetricsUpdateEvent, ErrorEvent, PlayerInfo, GameStatus
 )
 from .game import game_engine
-from .llm_client import create_llm_player
+from .llm_client import create_llm_player, get_display_name
 from .metrics import metrics_tracker
 
 # Load environment variables
@@ -244,8 +244,8 @@ async def game_loop(game_id: str):
     
     # Create LLM players
     try:
-        llm_player1 = create_llm_player(game.player1.model, game.player1.name)
-        llm_player2 = create_llm_player(game.player2.model, game.player2.name)
+        llm_player1 = create_llm_player(game.player1.model, game.player1.name, game.player1.id)
+        llm_player2 = create_llm_player(game.player2.model, game.player2.name, game.player2.id)
     except Exception as e:
         await manager.broadcast(game_id, ErrorEvent(
             message="Failed to initialize LLM players",
@@ -299,18 +299,19 @@ async def game_loop(game_id: str):
                 message=f"LLM error for {current_player.name}",
                 details=str(e)
             ).model_dump())
+            print(f"LLM error for {current_player.name}: {e}")
             # Use fallback random move
             row, col = current_llm._get_random_valid_move(hidden_view)
-            chat_msg = "Systems error. Emergency fire protocol!"
+            chat_msg = "Communications disrupted. Firing on last known heading!"
             response_time_ms = 0
         
         # Validate move
         is_valid, error = game_engine.validate_move(game, row, col)
         
         if not is_valid:
-            # LLM gave invalid move after retries - use random fallback
+            # LLM gave invalid move after all retries — use random fallback
             row, col = current_llm._get_random_valid_move(hidden_view)
-            chat_msg = f"Recalculating... Targeting {chr(ord('A') + col)}{row}!"
+            chat_msg = f"Recalculating... Targeting sector {chr(ord('A') + col)}{row}!"
         
         # Process the move
         result, ship_name, ship_sunk = game_engine.process_move(game, row, col)

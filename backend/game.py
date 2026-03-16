@@ -316,32 +316,39 @@ class GameEngine:
     def _render_opponent_board(self, player: Player, opponent: Player) -> str:
         """
         Render what player knows about opponent's board:
-        - H: Player's hit on opponent
+        - X: Cell that is part of a fully sunk ship (safe to reveal — player hit all cells)
+        - H: Player's hit (ship not yet sunk)
         - M: Player's miss
         - .: Not shot yet (NEVER shows opponent ships)
-        
-        CRITICAL: This NEVER reveals opponent ship positions!
+
+        CRITICAL: This NEVER reveals opponent ship positions beyond confirmed hits.
+        Sunk ship cells show as X because the player's own shots found them all.
         """
         lines = ["  A B C D E F G H I J"]
-        
-        # Build a set of player's shots
+
+        # Names of opponent ships that are fully sunk
+        sunk_ship_names = {ship.name for ship in opponent.ships if ship.is_sunk}
+
+        # Build a lookup of player's shots
         my_shots = {(s.row, s.col): s for s in player.shots_fired}
-        
+
         for row in range(10):
             row_str = f"{row} "
             for col in range(10):
                 shot = my_shots.get((row, col))
-                
+
                 if shot:
-                    if shot.result in [ShotResult.HIT, ShotResult.SUNK]:
-                        row_str += "H "  # My hit
+                    if shot.result == ShotResult.MISS:
+                        row_str += "M "
+                    elif shot.ship_name and shot.ship_name in sunk_ship_names:
+                        row_str += "X "  # Part of a fully sunk ship
                     else:
-                        row_str += "M "  # My miss
+                        row_str += "H "  # Hit, ship not yet sunk
                 else:
-                    row_str += ". "  # Unknown - could have ship but DON'T SHOW IT
-            
+                    row_str += ". "  # Unknown — NEVER reveal opponent ship positions
+
             lines.append(row_str.rstrip())
-        
+
         return "\n".join(lines)
 
     def get_player_info(self, player: Player) -> PlayerInfo:

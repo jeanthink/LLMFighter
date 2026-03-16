@@ -21,17 +21,21 @@ from .models import (
     HiddenBoardView, Shot, ChatMessage, LLMMoveResponse, ShotResult
 )
 
+# Read timeout from environment (can be overridden at module import time)
+LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "30"))
+
 
 class LLMPlayer(ABC):
     """
     Abstract base class for LLM players.
-    
+
     Each implementation handles a specific LLM provider.
     """
 
-    def __init__(self, model: str, player_name: str):
+    def __init__(self, model: str, player_name: str, player_id: str):
         self.model = model
         self.player_name = player_name
+        self.player_id = player_id  # "player1" or "player2"
         self.last_response_time_ms: int = 0
 
     @abstractmethod
@@ -44,13 +48,13 @@ class LLMPlayer(ABC):
     ) -> Tuple[int, int, str, int]:
         """
         Get a move from the LLM.
-        
+
         Args:
             hidden_view: The player's view of the game (NEVER includes opponent ships)
             shot_history: History of this player's shots
             chat_history: Chat messages from the game
             max_retries: Maximum retry attempts for invalid moves
-            
+
         Returns:
             Tuple of (row, col, chat_message, response_time_ms)
         """
@@ -63,7 +67,7 @@ class LLMPlayer(ABC):
         chat_history: List[ChatMessage]
     ) -> str:
         """Build the prompt for the LLM."""
-        
+
         # Recent shot history (last 5)
         recent_shots = shot_history[-5:] if shot_history else []
         shot_summary = ""
@@ -77,9 +81,9 @@ class LLMPlayer(ABC):
                 else:
                     shot_lines.append(f"  {col_letter}{shot.row}: {result_str}")
             shot_summary = "Your recent shots:\n" + "\n".join(shot_lines)
-        
-        # Recent chat (last 3 from opponent)
-        opponent_chats = [c for c in chat_history[-6:] if c.player != self.player_name][-3:]
+
+        # Recent chat from opponent only (filter by player_id, not player_name)
+        opponent_chats = [c for c in chat_history[-6:] if c.player != self.player_id][-3:]
         chat_summary = ""
         if opponent_chats:
             chat_lines = [f"  {c.player_name}: \"{c.message}\"" for c in opponent_chats]
@@ -89,13 +93,13 @@ class LLMPlayer(ABC):
 
 YOUR BOARD (where opponent shoots at you):
 {hidden_view.own_board_ascii}
-Legend: S=your ship, H=opponent hit your ship, M=opponent missed, .=water
+Legend: S=your ship  H=opponent hit your ship  M=opponent missed  .=water
 
 OPPONENT'S BOARD (where you shoot):
 {hidden_view.opponent_board_ascii}
-Legend: H=your hit, M=your miss, .=not yet targeted
+Legend: X=sunk ship cell  H=your hit (ship still afloat)  M=your miss  .=not yet targeted
 
-Your ships remaining: {', '.join(hidden_view.own_ships_remaining) or 'NONE'}
+Your ships still afloat: {', '.join(hidden_view.own_ships_remaining) or 'NONE — you have lost!'}
 Opponent ships remaining: {hidden_view.opponent_ships_remaining_count}
 
 Your stats: {hidden_view.shots_fired} shots fired, {hidden_view.hits} hits ({hidden_view.accuracy}% accuracy)
@@ -104,13 +108,13 @@ Your stats: {hidden_view.shots_fired} shots fired, {hidden_view.hits} hits ({hid
 
 {chat_summary}
 
-INSTRUCTIONS:
-1. Choose a cell to target on the opponent's board (where you see . = not yet targeted)
-2. Provide a brief tactical message (1-2 sentences, stay in character as a naval commander)
-3. Look for patterns - if you hit a ship, try adjacent cells to sink it
+STRATEGY TIPS:
+- Target cells marked . on the opponent board
+- If you scored a hit (H), try adjacent cells to sink the ship
+- Avoid cells already marked H, X, or M
 
 Respond with ONLY a valid JSON object in this exact format:
-{{"row": <0-9>, "col": <0-9>, "message": "<your tactical message>"}}
+{{"row": <integer 0-9>, "col": <integer 0-9>, "message": "<1-2 sentence tactical message in character>"}}
 
 Example: {{"row": 4, "col": 7, "message": "Targeting sector H4. All batteries, fire!"}}
 """
@@ -119,56 +123,66 @@ Example: {{"row": 4, "col": 7, "message": "Targeting sector H4. All batteries, f
     def _parse_response(self, response_text: str) -> Optional[LLMMoveResponse]:
         """Parse LLM response into a move."""
         try:
-            # Try to extract JSON from the response
-            # Handle cases where LLM wraps JSON in markdown code blocks
-            json_match = re.search(r'\{[^{}]*\}', response_text, re.DOTALL)
+            # Handle markdown code blocks (```json ... ```)
+            text = re.sub(r'```(?:json)?\s*', '', response_text).strip()
+            # Extract the first JSON object
+            json_match = re.search(r'\{[^{}]*\}', text, re.DOTALL)
             if not json_match:
                 return None
-            
-            json_str = json_match.group()
-            data = json.loads(json_str)
-            
+
+            data = json.loads(json_match.group())
             row = int(data.get('row', -1))
             col = int(data.get('col', -1))
-            message = str(data.get('message', ''))
-            
+            message = str(data.get('message', '')).strip()
+
             if 0 <= row <= 9 and 0 <= col <= 9:
                 return LLMMoveResponse(row=row, col=col, message=message)
-            
+
             return None
         except (json.JSONDecodeError, ValueError, TypeError):
             return None
 
     def _get_random_valid_move(self, hidden_view: HiddenBoardView) -> Tuple[int, int]:
-        """Fallback: pick a random cell that hasn't been shot."""
-        # Parse the opponent board to find unshot cells
-        lines = hidden_view.opponent_board_ascii.split('\n')[1:]  # Skip header
+        """Fallback: pick a random cell that hasn't been shot yet."""
+        lines = hidden_view.opponent_board_ascii.split('\n')[1:]  # Skip column header
         valid_cells = []
-        
-        for row, line in enumerate(lines):
-            parts = line.split()[1:]  # Skip row number
-            for col, cell in enumerate(parts):
-                if cell == '.':  # Not yet shot
-                    valid_cells.append((row, col))
-        
+
+        for row_idx, line in enumerate(lines):
+            parts = line.split()
+            if not parts:
+                continue
+            cells = parts[1:]  # Skip the row number
+            for col_idx, cell in enumerate(cells):
+                if cell == '.':
+                    valid_cells.append((row_idx, col_idx))
+
         if valid_cells:
             return random.choice(valid_cells)
-        
-        # Absolute fallback (shouldn't happen)
+
+        # Absolute fallback: every cell has been shot — pick any (game is nearly over)
         return (random.randint(0, 9), random.randint(0, 9))
 
 
 class OpenAIPlayer(LLMPlayer):
-    """LLM player using OpenAI models (GPT-4, GPT-4o, etc.)."""
+    """LLM player using OpenAI models (GPT-4o, GPT-4-turbo, etc.)."""
 
-    def __init__(self, model: str, player_name: str):
-        super().__init__(model, player_name)
+    # Human-readable display names for known models
+    MODEL_DISPLAY_NAMES = {
+        "gpt-4o": "GPT-4o",
+        "gpt-4-turbo": "GPT-4 Turbo",
+        "gpt-4": "GPT-4",
+        "gpt-3.5-turbo": "GPT-3.5 Turbo",
+        "gpt-4o-mini": "GPT-4o Mini",
+    }
+
+    def __init__(self, model: str, player_name: str, player_id: str):
+        super().__init__(model, player_name, player_id)
         api_key = os.getenv("OPENAI_API_KEY")
         if not api_key:
             raise ValueError("OPENAI_API_KEY environment variable not set")
-        self.client = AsyncOpenAI(api_key=api_key)
-        
-        # Extract just the model name if prefixed with "openai/"
+        self.client = AsyncOpenAI(api_key=api_key, timeout=LLM_TIMEOUT_SECONDS)
+
+        # Strip provider prefix
         self.model_name = model.replace("openai/", "")
 
     async def make_move(
@@ -179,63 +193,72 @@ class OpenAIPlayer(LLMPlayer):
         max_retries: int = 3
     ) -> Tuple[int, int, str, int]:
         """Get a move from OpenAI."""
-        
+
         prompt = self._build_prompt(hidden_view, shot_history, chat_history)
-        
+
         for attempt in range(max_retries):
             start_time = time.time()
-            
             try:
                 response = await self.client.chat.completions.create(
                     model=self.model_name,
                     messages=[
                         {
                             "role": "system",
-                            "content": "You are a naval commander in a Battleship game. Respond only with valid JSON."
+                            "content": "You are a naval commander in a Battleship game. Always respond with valid JSON only."
                         },
                         {"role": "user", "content": prompt}
                     ],
                     temperature=0.7,
-                    max_tokens=150
+                    max_tokens=200
                 )
-                
                 response_time_ms = int((time.time() - start_time) * 1000)
                 self.last_response_time_ms = response_time_ms
-                
+
                 response_text = response.choices[0].message.content or ""
                 parsed = self._parse_response(response_text)
-                
+
                 if parsed:
                     return (parsed.row, parsed.col, parsed.message, response_time_ms)
-                
-                # Invalid response, add feedback for retry
+
+                # Retry with feedback
                 if attempt < max_retries - 1:
-                    prompt += f"\n\nYour previous response was invalid. Please respond with ONLY valid JSON: {{\"row\": 0-9, \"col\": 0-9, \"message\": \"...\"}}"
-                    
+                    prompt += (
+                        f"\n\nAttempt {attempt + 1} response was invalid JSON or out-of-range coordinates."
+                        " Respond with ONLY: {\"row\": 0-9, \"col\": 0-9, \"message\": \"...\"}"
+                    )
+
             except Exception as e:
                 response_time_ms = int((time.time() - start_time) * 1000)
                 self.last_response_time_ms = response_time_ms
-                print(f"OpenAI API error (attempt {attempt + 1}): {e}")
-                
+                print(f"OpenAI API error (attempt {attempt + 1}/{max_retries}): {e}")
                 if attempt == max_retries - 1:
                     break
-        
-        # Fallback to random move
+
+        # All retries exhausted — random fallback
         row, col = self._get_random_valid_move(hidden_view)
         return (row, col, "Systems malfunction. Firing blind!", self.last_response_time_ms)
 
 
 class AnthropicPlayer(LLMPlayer):
-    """LLM player using Anthropic models (Claude)."""
+    """LLM player using Anthropic models (Claude 3.5 Sonnet, Claude 3 Opus, etc.)."""
 
-    def __init__(self, model: str, player_name: str):
-        super().__init__(model, player_name)
+    # Human-readable display names for known models
+    MODEL_DISPLAY_NAMES = {
+        "claude-3-5-sonnet-20241022": "Claude 3.5 Sonnet",
+        "claude-3-5-sonnet-20240620": "Claude 3.5 Sonnet",
+        "claude-3-opus-20240229": "Claude 3 Opus",
+        "claude-3-haiku-20240307": "Claude 3 Haiku",
+        "claude-3-sonnet-20240229": "Claude 3 Sonnet",
+    }
+
+    def __init__(self, model: str, player_name: str, player_id: str):
+        super().__init__(model, player_name, player_id)
         api_key = os.getenv("ANTHROPIC_API_KEY")
         if not api_key:
             raise ValueError("ANTHROPIC_API_KEY environment variable not set")
-        self.client = AsyncAnthropic(api_key=api_key)
-        
-        # Extract just the model name if prefixed with "anthropic/"
+        self.client = AsyncAnthropic(api_key=api_key, timeout=LLM_TIMEOUT_SECONDS)
+
+        # Strip provider prefix
         self.model_name = model.replace("anthropic/", "")
 
     async def make_move(
@@ -246,52 +269,71 @@ class AnthropicPlayer(LLMPlayer):
         max_retries: int = 3
     ) -> Tuple[int, int, str, int]:
         """Get a move from Anthropic Claude."""
-        
+
         prompt = self._build_prompt(hidden_view, shot_history, chat_history)
-        
+
         for attempt in range(max_retries):
             start_time = time.time()
-            
             try:
                 response = await self.client.messages.create(
                     model=self.model_name,
-                    max_tokens=150,
-                    system="You are a naval commander in a Battleship game. Respond only with valid JSON.",
+                    max_tokens=200,
+                    system="You are a naval commander in a Battleship game. Always respond with valid JSON only.",
                     messages=[
                         {"role": "user", "content": prompt}
                     ]
                 )
-                
                 response_time_ms = int((time.time() - start_time) * 1000)
                 self.last_response_time_ms = response_time_ms
-                
+
                 response_text = response.content[0].text if response.content else ""
                 parsed = self._parse_response(response_text)
-                
+
                 if parsed:
                     return (parsed.row, parsed.col, parsed.message, response_time_ms)
-                
-                # Invalid response, add feedback for retry
+
+                # Retry with feedback
                 if attempt < max_retries - 1:
-                    prompt += f"\n\nYour previous response was invalid. Please respond with ONLY valid JSON: {{\"row\": 0-9, \"col\": 0-9, \"message\": \"...\"}}"
-                    
+                    prompt += (
+                        f"\n\nAttempt {attempt + 1} response was invalid JSON or out-of-range coordinates."
+                        " Respond with ONLY: {\"row\": 0-9, \"col\": 0-9, \"message\": \"...\"}"
+                    )
+
             except Exception as e:
                 response_time_ms = int((time.time() - start_time) * 1000)
                 self.last_response_time_ms = response_time_ms
-                print(f"Anthropic API error (attempt {attempt + 1}): {e}")
-                
+                print(f"Anthropic API error (attempt {attempt + 1}/{max_retries}): {e}")
                 if attempt == max_retries - 1:
                     break
-        
-        # Fallback to random move
+
+        # All retries exhausted — random fallback
         row, col = self._get_random_valid_move(hidden_view)
         return (row, col, "Tactical systems offline. Emergency fire!", self.last_response_time_ms)
 
 
-def create_llm_player(model: str, player_name: str) -> LLMPlayer:
+def get_display_name(model: str) -> str:
+    """
+    Return a human-readable display name for a model string.
+
+    Examples:
+        "openai/gpt-4o"                          → "GPT-4o"
+        "anthropic/claude-3-5-sonnet-20241022"   → "Claude 3.5 Sonnet"
+        "openai/unknown-model"                   → "unknown-model"
+    """
+    model_name = model.split("/", 1)[-1] if "/" in model else model
+    provider = model.split("/", 1)[0].lower() if "/" in model else ""
+
+    if provider == "openai":
+        return OpenAIPlayer.MODEL_DISPLAY_NAMES.get(model_name, model_name.upper())
+    elif provider == "anthropic":
+        return AnthropicPlayer.MODEL_DISPLAY_NAMES.get(model_name, model_name.title())
+    return model_name
+
+
+def create_llm_player(model: str, player_name: str, player_id: str) -> LLMPlayer:
     """
     Factory function to create the appropriate LLM player.
-    
+
     Model format: "provider/model-name"
     Examples:
         - "openai/gpt-4o"
@@ -300,11 +342,12 @@ def create_llm_player(model: str, player_name: str) -> LLMPlayer:
         - "anthropic/claude-3-opus-20240229"
     """
     model_lower = model.lower()
-    
+
     if model_lower.startswith("openai/"):
-        return OpenAIPlayer(model, player_name)
+        return OpenAIPlayer(model, player_name, player_id)
     elif model_lower.startswith("anthropic/"):
-        return AnthropicPlayer(model, player_name)
+        return AnthropicPlayer(model, player_name, player_id)
     else:
-        # Default to OpenAI if no provider prefix
-        return OpenAIPlayer(f"openai/{model}", player_name)
+        # Default: treat as OpenAI model
+        return OpenAIPlayer(f"openai/{model}", player_name, player_id)
+
