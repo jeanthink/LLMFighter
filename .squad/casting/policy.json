@@ -1,0 +1,8 @@
+{
+  "universe_allowlist": ["hunt-for-red-october"],
+  "active_universe": "hunt-for-red-october",
+  "max_agents": 25,
+  "overflow_strategy": "diegetic-expansion",
+  "scribe_exempt": true,
+  "ralph_exempt": true
+}

@@ -1,0 +1,16 @@
+{
+  "assignments": [
+    {
+      "assignment_id": "llmfighter-001",
+      "universe": "hunt-for-red-october",
+      "created_at": "2026-03-16T07:54:03.227Z",
+      "project": "LLMFighter",
+      "agents": [
+        { "name": "Ramius", "role": "Lead/Architect" },
+        { "name": "Borodin", "role": "Backend Dev" },
+        { "name": "Ryan", "role": "Frontend Dev" },
+        { "name": "Jones", "role": "Tester" }
+      ]
+    }
+  ]
+}

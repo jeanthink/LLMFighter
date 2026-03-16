@@ -1,0 +1,50 @@
+[
+  {
+    "persistent_name": "Ramius",
+    "role": "Lead/Architect",
+    "universe": "hunt-for-red-october",
+    "created_at": "2026-03-16T07:54:03.227Z",
+    "legacy_named": false,
+    "status": "active"
+  },
+  {
+    "persistent_name": "Borodin",
+    "role": "Backend Dev",
+    "universe": "hunt-for-red-october",
+    "created_at": "2026-03-16T07:54:03.227Z",
+    "legacy_named": false,
+    "status": "active"
+  },
+  {
+    "persistent_name": "Ryan",
+    "role": "Frontend Dev",
+    "universe": "hunt-for-red-october",
+    "created_at": "2026-03-16T07:54:03.227Z",
+    "legacy_named": false,
+    "status": "active"
+  },
+  {
+    "persistent_name": "Jones",
+    "role": "Tester",
+    "universe": "hunt-for-red-october",
+    "created_at": "2026-03-16T07:54:03.227Z",
+    "legacy_named": false,
+    "status": "active"
+  },
+  {
+    "persistent_name": "Scribe",
+    "role": "Scribe",
+    "universe": "exempt",
+    "created_at": "2026-03-16T07:54:03.227Z",
+    "legacy_named": false,
+    "status": "active"
+  },
+  {
+    "persistent_name": "Ralph",
+    "role": "Work Monitor",
+    "universe": "exempt",
+    "created_at": "2026-03-16T07:54:03.227Z",
+    "legacy_named": false,
+    "status": "active"
+  }
+]

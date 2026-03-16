@@ -1,0 +1,923 @@
+/*
+ * LLMFighter - Dark Naval Theme CSS
+ * Deep blues, teals, glowing effects, military aesthetic
+ */
+
+/* =============================================================================
+   CSS Variables & Base
+   ============================================================================= */
+
+:root {
+    /* Colors - Dark Naval Theme */
+    --bg-primary: #0a1628;
+    --bg-secondary: #0f2240;
+    --bg-tertiary: #1a2d4a;
+    --bg-card: #152238;
+    
+    --text-primary: #e2e8f0;
+    --text-secondary: #94a3b8;
+    --text-muted: #64748b;
+    
+    --accent-cyan: #22d3ee;
+    --accent-teal: #14b8a6;
+    --accent-blue: #3b82f6;
+    
+    --hit-color: #ef4444;
+    --hit-glow: #dc2626;
+    --miss-color: #3b82f6;
+    --miss-glow: #2563eb;
+    --ship-color: #22c55e;
+    --ship-glow: #16a34a;
+    
+    --border-color: #1e3a5f;
+    --border-glow: rgba(34, 211, 238, 0.3);
+    
+    /* Sizing */
+    --cell-size: 36px;
+    --board-gap: 2px;
+    --border-radius: 8px;
+    
+    /* Animations */
+    --transition-fast: 0.15s ease;
+    --transition-normal: 0.3s ease;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+
+/* Subtle grid pattern background */
+body::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-image: 
+        linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
+    background-size: 50px 50px;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.app-container {
+    position: relative;
+    z-index: 1;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 20px;
+    display: grid;
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-columns: 1fr 300px;
+    gap: 20px;
+    min-height: 100vh;
+}
+
+/* =============================================================================
+   Header
+   ============================================================================= */
+
+.game-header {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 20px 0;
+}
+
+.title {
+    font-size: 2.5rem;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--text-primary);
+    text-shadow: 0 0 30px rgba(34, 211, 238, 0.5);
+}
+
+.title .highlight {
+    color: var(--accent-cyan);
+}
+
+.title-icon {
+    font-size: 1.5rem;
+    margin: 0 10px;
+    opacity: 0.7;
+}
+
+.subtitle {
+    margin-top: 8px;
+    color: var(--text-secondary);
+    font-size: 1rem;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+}
+
+/* =============================================================================
+   Status Bar
+   ============================================================================= */
+
+.status-bar {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 20px;
+    background: var(--bg-card);
+    border-radius: var(--border-radius);
+    border: 1px solid var(--border-color);
+}
+
+.status-indicator {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.status-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: var(--transition-normal);
+}
+
+.status-indicator.active .status-dot {
+    background: var(--accent-cyan);
+    box-shadow: 0 0 10px var(--accent-cyan);
+    animation: pulse 2s infinite;
+}
+
+.status-indicator.finished .status-dot {
+    background: var(--ship-color);
+    box-shadow: 0 0 10px var(--ship-color);
+}
+
+.status-text {
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.turn-counter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.turn-counter .label {
+    color: var(--text-muted);
+    text-transform: uppercase;
+    font-size: 0.75rem;
+    letter-spacing: 1px;
+}
+
+.turn-counter .value {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--accent-cyan);
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+/* =============================================================================
+   Game Area
+   ============================================================================= */
+
+.game-area {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 40px;
+}
+
+.player-section {
+    flex: 1;
+    max-width: 450px;
+    background: var(--bg-card);
+    border-radius: var(--border-radius);
+    border: 1px solid var(--border-color);
+    padding: 20px;
+    transition: var(--transition-normal);
+}
+
+.player-section.active {
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 20px var(--border-glow);
+}
+
+.player-header {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+    padding-bottom: 15px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.player-avatar {
+    font-size: 2rem;
+    width: 50px;
+    height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-tertiary);
+    border-radius: 50%;
+}
+
+.player-info {
+    flex: 1;
+}
+
+.player-name {
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.player-model {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.player-status {
+    text-align: right;
+}
+
+.turn-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+    transition: var(--transition-normal);
+}
+
+.turn-badge.active {
+    background: var(--accent-cyan);
+    color: var(--bg-primary);
+    box-shadow: 0 0 15px rgba(34, 211, 238, 0.5);
+    animation: pulse 1.5s infinite;
+}
+
+/* =============================================================================
+   Game Board
+   ============================================================================= */
+
+.board-container {
+    margin-bottom: 20px;
+}
+
+.board-label {
+    text-align: center;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+}
+
+.board {
+    display: grid;
+    grid-template-columns: auto repeat(10, var(--cell-size));
+    gap: var(--board-gap);
+    background: var(--bg-secondary);
+    padding: 10px;
+    border-radius: var(--border-radius);
+}
+
+.board-header {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+}
+
+.board-row-label {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    font-weight: 600;
+}
+
+.cell {
+    width: var(--cell-size);
+    height: var(--cell-size);
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: var(--transition-fast);
+    position: relative;
+    overflow: hidden;
+}
+
+.cell:hover {
+    background: var(--bg-secondary);
+    transform: scale(1.05);
+}
+
+/* Cell states */
+.cell.hit {
+    background: var(--hit-color);
+    box-shadow: 0 0 15px var(--hit-glow);
+}
+
+.cell.hit::after {
+    content: '💥';
+    font-size: 1.2rem;
+    animation: explode 0.5s ease-out;
+}
+
+.cell.miss {
+    background: var(--miss-color);
+    box-shadow: 0 0 10px var(--miss-glow);
+}
+
+.cell.miss::after {
+    content: '○';
+    font-size: 1.5rem;
+    color: white;
+    animation: splash 0.4s ease-out;
+}
+
+.cell.ship {
+    background: var(--ship-color);
+    box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.3);
+}
+
+.cell.sunk {
+    background: linear-gradient(135deg, var(--hit-color), #991b1b);
+    animation: sink 0.8s ease-out;
+}
+
+/* =============================================================================
+   Metrics Panel
+   ============================================================================= */
+
+.metrics-panel {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+.metric {
+    background: var(--bg-secondary);
+    padding: 12px;
+    border-radius: 6px;
+    text-align: center;
+}
+
+.metric-label {
+    display: block;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+}
+
+.metric-value {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--accent-cyan);
+}
+
+.metric-value.hit {
+    color: var(--hit-color);
+}
+
+.metric.win-prob {
+    grid-column: 1 / -1;
+}
+
+.prob-bar {
+    height: 8px;
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+    margin: 8px 0;
+    overflow: hidden;
+}
+
+.prob-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent-teal), var(--accent-cyan));
+    border-radius: 4px;
+    transition: width 0.5s ease;
+}
+
+/* =============================================================================
+   VS Divider
+   ============================================================================= */
+
+.vs-divider {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 20px 0;
+}
+
+.vs-line {
+    width: 2px;
+    height: 60px;
+    background: linear-gradient(to bottom, transparent, var(--border-color), transparent);
+}
+
+.vs-badge {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    background: var(--bg-card);
+    border: 2px solid var(--accent-cyan);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 1rem;
+    color: var(--accent-cyan);
+    box-shadow: 0 0 20px var(--border-glow);
+}
+
+/* =============================================================================
+   Chat Panel
+   ============================================================================= */
+
+.chat-panel {
+    grid-row: 2 / 4;
+    grid-column: 2;
+    background: var(--bg-card);
+    border-radius: var(--border-radius);
+    border: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    max-height: 500px;
+}
+
+.chat-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 15px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.chat-header h3 {
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.chat-icon {
+    font-size: 1.2rem;
+}
+
+.chat-feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.chat-message {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--bg-secondary);
+    animation: slideIn 0.3s ease;
+}
+
+.chat-message.player1 {
+    border-left: 3px solid var(--accent-cyan);
+}
+
+.chat-message.player2 {
+    border-left: 3px solid var(--accent-teal);
+}
+
+.chat-message.system {
+    border-left: 3px solid var(--text-muted);
+    font-style: italic;
+}
+
+.chat-sender {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--accent-cyan);
+    margin-bottom: 4px;
+}
+
+.chat-message.player2 .chat-sender {
+    color: var(--accent-teal);
+}
+
+.chat-text {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+.chat-time {
+    font-size: 0.65rem;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+
+@keyframes slideIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* =============================================================================
+   Control Panel
+   ============================================================================= */
+
+.control-panel {
+    grid-column: 1 / -1;
+    background: var(--bg-card);
+    border-radius: var(--border-radius);
+    border: 1px solid var(--border-color);
+    padding: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 30px;
+}
+
+.model-selectors {
+    display: flex;
+    gap: 30px;
+}
+
+.model-select {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.model-select label {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+}
+
+.model-select select {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 10px 15px;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    cursor: pointer;
+    min-width: 200px;
+    transition: var(--transition-fast);
+}
+
+.model-select select:hover {
+    border-color: var(--accent-cyan);
+}
+
+.model-select select:focus {
+    outline: none;
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 10px var(--border-glow);
+}
+
+.action-buttons {
+    display: flex;
+    gap: 15px;
+}
+
+.btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 24px;
+    border: none;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition-normal);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.btn-icon {
+    font-size: 1.2rem;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, var(--accent-cyan), var(--accent-teal));
+    color: var(--bg-primary);
+}
+
+.btn-primary:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 5px 20px rgba(34, 211, 238, 0.4);
+}
+
+.btn-secondary {
+    background: var(--bg-tertiary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+
+.btn-secondary:hover:not(:disabled) {
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 15px var(--border-glow);
+}
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* =============================================================================
+   Winner Overlay
+   ============================================================================= */
+
+.winner-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(10, 22, 40, 0.95);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    animation: fadeIn 0.5s ease;
+}
+
+.winner-overlay.active {
+    display: flex;
+}
+
+.winner-content {
+    text-align: center;
+    animation: scaleIn 0.5s ease;
+}
+
+.winner-icon {
+    font-size: 5rem;
+    margin-bottom: 20px;
+    animation: bounce 1s infinite;
+}
+
+.winner-title {
+    font-size: 3rem;
+    font-weight: 700;
+    color: var(--accent-cyan);
+    text-shadow: 0 0 30px var(--accent-cyan);
+    margin-bottom: 10px;
+}
+
+.winner-name {
+    font-size: 1.5rem;
+    color: var(--text-primary);
+    margin-bottom: 10px;
+}
+
+.winner-stats {
+    color: var(--text-secondary);
+    margin-bottom: 30px;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes scaleIn {
+    from {
+        opacity: 0;
+        transform: scale(0.8);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+}
+
+/* =============================================================================
+   Effects Layer (Animations)
+   ============================================================================= */
+
+.effects-layer {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    pointer-events: none;
+    z-index: 100;
+}
+
+.missile {
+    position: absolute;
+    width: 20px;
+    height: 8px;
+    background: linear-gradient(90deg, var(--accent-cyan), white);
+    border-radius: 4px;
+    box-shadow: 
+        0 0 10px var(--accent-cyan),
+        0 0 20px var(--accent-cyan);
+}
+
+.explosion {
+    position: absolute;
+    width: 60px;
+    height: 60px;
+    transform: translate(-50%, -50%);
+}
+
+.explosion-particle {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--hit-color);
+    box-shadow: 0 0 10px var(--hit-color);
+}
+
+.splash {
+    position: absolute;
+    width: 40px;
+    height: 40px;
+    border: 3px solid var(--miss-color);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    animation: splashRing 0.6s ease-out forwards;
+}
+
+@keyframes explode {
+    0% {
+        transform: scale(0);
+        opacity: 1;
+    }
+    50% {
+        transform: scale(1.2);
+    }
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+@keyframes splash {
+    0% {
+        transform: scale(0);
+        opacity: 1;
+    }
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+}
+
+@keyframes sink {
+    0% {
+        transform: translateY(0) rotate(0);
+    }
+    50% {
+        transform: translateY(5px) rotate(5deg);
+    }
+    100% {
+        transform: translateY(0) rotate(0);
+    }
+}
+
+@keyframes splashRing {
+    0% {
+        transform: translate(-50%, -50%) scale(0);
+        opacity: 1;
+    }
+    100% {
+        transform: translate(-50%, -50%) scale(1.5);
+        opacity: 0;
+    }
+}
+
+/* =============================================================================
+   Scrollbar Styling
+   ============================================================================= */
+
+::-webkit-scrollbar {
+    width: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--bg-secondary);
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+}
+
+/* =============================================================================
+   Responsive Design
+   ============================================================================= */
+
+@media (max-width: 1200px) {
+    .app-container {
+        grid-template-columns: 1fr;
+    }
+    
+    .chat-panel {
+        grid-row: auto;
+        grid-column: 1;
+        max-height: 300px;
+    }
+    
+    .game-area {
+        flex-direction: column;
+        align-items: center;
+    }
+    
+    .vs-divider {
+        flex-direction: row;
+    }
+    
+    .vs-line {
+        width: 60px;
+        height: 2px;
+        background: linear-gradient(to right, transparent, var(--border-color), transparent);
+    }
+}
+
+@media (max-width: 768px) {
+    :root {
+        --cell-size: 28px;
+    }
+    
+    .title {
+        font-size: 1.5rem;
+    }
+    
+    .control-panel {
+        flex-direction: column;
+    }
+    
+    .model-selectors {
+        flex-direction: column;
+        width: 100%;
+    }
+    
+    .model-select select {
+        width: 100%;
+    }
+    
+    .action-buttons {
+        width: 100%;
+    }
+    
+    .btn {
+        flex: 1;
+        justify-content: center;
+    }
+}
