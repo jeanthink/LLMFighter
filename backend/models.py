@@ -153,8 +153,6 @@ class GameState(BaseModel):
     created_at: datetime = Field(default_factory=datetime.utcnow)
     started_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
-    chat_history: List["ChatMessage"] = Field(default_factory=list)
-
     def get_current_player(self) -> Player:
         return self.player1 if self.current_player_id == "player1" else self.player2
 
@@ -193,7 +191,6 @@ class HiddenBoardView(BaseModel):
 class WSEventType(str, Enum):
     GAME_STARTED = "game_started"
     MOVE_MADE = "move_made"
-    CHAT_MESSAGE = "chat_message"
     METRICS_UPDATE = "metrics_update"
     GAME_OVER = "game_over"
     ERROR = "error"
@@ -230,15 +227,6 @@ class MoveMadeEvent(BaseModel):
     ship_positions: Optional[List[List[int]]] = None  # [[row, col], ...] for sunk ship cells
     next_player: str
     turn_number: int
-
-
-class ChatMessage(BaseModel):
-    """LLM flavor chat message."""
-    type: str = WSEventType.CHAT_MESSAGE.value
-    player: str
-    player_name: str
-    message: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
 class PlayerMetrics(BaseModel):
@@ -284,10 +272,10 @@ class ErrorEvent(BaseModel):
 
 class NewGameRequest(BaseModel):
     """Request to create a new game."""
-    player1_model: str = Field(default="openai/gpt-4o")
-    player2_model: str = Field(default="anthropic/claude-3-5-sonnet-20241022")
-    player1_name: str = Field(default="GPT-4o")
-    player2_name: str = Field(default="Claude-3.5-Sonnet")
+    player1_model: str = Field(default="foundry/gpt-4.1")
+    player2_model: str = Field(default="foundry/grok-3")
+    player1_name: str = Field(default="GPT-4.1")
+    player2_name: str = Field(default="Grok 3")
 
 
 class NewGameResponse(BaseModel):
@@ -315,7 +303,6 @@ class LLMMoveRequest(BaseModel):
     """Data sent to LLM for move decision."""
     hidden_view: HiddenBoardView
     shot_history: List[Shot]
-    chat_history: List[ChatMessage]
     turn_number: int
 
 
@@ -323,8 +310,6 @@ class LLMMoveResponse(BaseModel):
     """Expected response from LLM."""
     row: int = Field(ge=0, le=9)
     col: int = Field(ge=0, le=9)
-    message: str = Field(default="")
 
 
-# Update forward references
-GameState.model_rebuild()
+

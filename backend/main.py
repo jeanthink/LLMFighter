@@ -9,7 +9,6 @@ Main application with:
 
 import os
 import asyncio
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, Set, Any
 from contextlib import asynccontextmanager
@@ -22,7 +21,7 @@ from dotenv import load_dotenv
 
 from .models import (
     NewGameRequest, NewGameResponse, GameStateResponse,
-    GameStartedEvent, MoveMadeEvent, ChatMessage, GameOverEvent,
+    GameStartedEvent, MoveMadeEvent, GameOverEvent,
     MetricsUpdateEvent, ErrorEvent, PlayerInfo, GameStatus, HiddenBoardView
 )
 from .game import game_engine
@@ -229,9 +228,18 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str):
 # =============================================================================
 
 async def game_loop(game_id: str):
+    """Main game loop - runs as async background task."""
+    try:
+        await _game_loop_inner(game_id)
+    except Exception as e:
+        print(f"[GameLoop] FATAL CRASH: {type(e).__name__}: {e}")
+        import traceback
+        traceback.print_exc()
+
+
+async def _game_loop_inner(game_id: str):
     """
-    Main game loop - runs as async background task.
-    
+    Inner game loop body — exceptions bubble up to game_loop for logging.
     1. Get current player's hidden board view
     2. Call LLM API
     3. Validate and process move
@@ -240,15 +248,20 @@ async def game_loop(game_id: str):
     6. Switch player
     7. Repeat
     """
+    print(f"[GameLoop] Starting for game {game_id}")
     game = game_engine.get_game(game_id)
     if not game:
+        print(f"[GameLoop] Game {game_id} not found — aborting")
         return
     
     # Create LLM players
+    print("[GameLoop] Creating LLM players...")
     try:
         llm_player1 = create_llm_player(game.player1.model, game.player1.name, game.player1.id)
         llm_player2 = create_llm_player(game.player2.model, game.player2.name, game.player2.id)
+        print(f"[GameLoop] Players created: {game.player1.model}, {game.player2.model}")
     except Exception as e:
+        print(f"[GameLoop] Failed to create players: {e}")
         await manager.broadcast(game_id, ErrorEvent(
             message="Failed to initialize LLM players",
             details=str(e)
@@ -261,6 +274,7 @@ async def game_loop(game_id: str):
     }
     
     # Broadcast game started
+    print("[GameLoop] Broadcasting game_started...")
     await manager.broadcast(game_id, GameStartedEvent(
         game_id=game.game_id,
         player1=game_engine.get_player_info(game.player1),
@@ -271,26 +285,15 @@ async def game_loop(game_id: str):
     ).model_dump())
     
     # Initial metrics broadcast
+    print("[GameLoop] Broadcasting initial metrics...")
     metrics_update = metrics_tracker.get_metrics_update(game)
     await manager.broadcast(game_id, metrics_update.model_dump())
     
-    # Sequential prefetch — await P1 then P2 before the loop so the game never
-    # stalls mid-battle waiting for API calls. Sequential avoids concurrent-request
-    # rate limits (some models allow only 1 in-flight request at a time).
-    async def _prefetch_player(llm: LLMPlayer, hidden_view: HiddenBoardView, player: Any) -> None:
-        try:
-            r, c, msg, _ = await llm.make_move(
-                hidden_view, player.shots_fired, game.chat_history, 1
-            )
-            llm._move_queue.insert(0, (r, c, msg))
-        except Exception:
-            pass  # game loop will make its own API call on demand
+    # Broadcast callback passed to every make_move so API events flow to the UI
+    async def broadcast_fn(event: dict):
+        await manager.broadcast(game_id, event)
 
-    p1_hidden = game_engine.get_hidden_board_view(game, game.player1.id)
-    p2_hidden = game_engine.get_hidden_board_view(game, game.player2.id)
-    await _prefetch_player(llm_player1, p1_hidden, game.player1)
-    await _prefetch_player(llm_player2, p2_hidden, game.player2)
-
+    print("[GameLoop] Entering main game loop...")
     # Main game loop
     while game.status == GameStatus.IN_PROGRESS:
         current_player = game.get_current_player()
@@ -301,11 +304,11 @@ async def game_loop(game_id: str):
         
         # Get move from LLM
         try:
-            row, col, chat_msg, response_time_ms = await current_llm.make_move(
+            row, col, response_time_ms = await current_llm.make_move(
                 hidden_view=hidden_view,
                 shot_history=current_player.shots_fired,
-                chat_history=game.chat_history,
-                max_retries=MAX_MOVE_RETRIES
+                max_retries=MAX_MOVE_RETRIES,
+                on_event=broadcast_fn,
             )
             
             # Track response time
@@ -320,7 +323,6 @@ async def game_loop(game_id: str):
             print(f"LLM error for {current_player.name}: {e}")
             # Use fallback random move
             row, col = current_llm._get_random_valid_move(hidden_view)
-            chat_msg = "Communications disrupted. Firing on last known heading!"
             response_time_ms = 0
         
         # Validate move
@@ -329,7 +331,6 @@ async def game_loop(game_id: str):
         if not is_valid:
             # LLM gave invalid move after all retries — use random fallback
             row, col = current_llm._get_random_valid_move(hidden_view)
-            chat_msg = f"Recalculating... Targeting sector {chr(ord('A') + col)}{row}!"
         
         # Process the move
         result, ship_name, ship_sunk = game_engine.process_move(game, row, col)
@@ -360,17 +361,6 @@ async def game_loop(game_id: str):
             turn_number=game.turn_count
         )
         await manager.broadcast(game_id, move_event.model_dump())
-        
-        # Broadcast chat message if provided
-        if chat_msg:
-            chat_event = ChatMessage(
-                player=current_player.id,
-                player_name=current_player.name,
-                message=chat_msg,
-                timestamp=datetime.utcnow()
-            )
-            game.chat_history.append(chat_event)
-            await manager.broadcast(game_id, chat_event.model_dump())
         
         # Broadcast metrics update
         metrics_update = metrics_tracker.get_metrics_update(game)

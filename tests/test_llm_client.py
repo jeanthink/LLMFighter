@@ -10,14 +10,20 @@ Tests cover:
 """
 
 import json
+import time
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from typing import List, Tuple
 
 from backend.models import (
-    HiddenBoardView, Shot, ShotResult, ChatMessage, LLMMoveResponse,
+    HiddenBoardView, Shot, ShotResult, LLMMoveResponse,
 )
 from backend.llm_client import LLMPlayer, OpenAIPlayer, AnthropicPlayer
+
+try:
+    from backend.llm_client import FoundryPlayer
+except ImportError:
+    FoundryPlayer = None
 
 
 # =============================================================================
@@ -27,8 +33,8 @@ from backend.llm_client import LLMPlayer, OpenAIPlayer, AnthropicPlayer
 class _TestPlayer(LLMPlayer):
     """Concrete LLMPlayer subclass that never calls a real API."""
 
-    async def make_move(self, hidden_view, shot_history, chat_history, max_retries=3):
-        return (0, 0, "test", 0)
+    async def make_move(self, hidden_view, shot_history, max_retries=3):
+        return (0, 0, 0)
 
 
 def make_test_player() -> _TestPlayer:
@@ -86,7 +92,6 @@ class TestParseResponse:
         assert result is not None
         assert result.row == 3
         assert result.col == 5
-        assert result.message == "Fire!"
 
     def test_json_wrapped_in_markdown_code_block(self):
         raw = '```json\n{"row": 0, "col": 9, "message": "Targeting!"}\n```'
@@ -149,9 +154,10 @@ class TestParseResponse:
     def test_message_defaults_to_empty_string_if_missing(self):
         raw = '{"row": 4, "col": 4}'
         result = self.player._parse_response(raw)
-        # No message key — parse should still succeed with empty message
-        if result is not None:
-            assert result.message == "" or isinstance(result.message, str)
+        # No message key — parse should still succeed
+        assert result is not None
+        assert result.row == 4
+        assert result.col == 4
 
 
 # =============================================================================
@@ -220,11 +226,10 @@ class TestOpenAIPlayerMakeMove:
 
         with patch.object(player.client.chat.completions, 'create',
                           new=AsyncMock(return_value=mock_resp)):
-            row, col, msg, rt = await player.make_move(view, [], [])
+            row, col, rt = await player.make_move(view, [])
 
         assert row == 3
         assert col == 5
-        assert msg == "Fire!"
         assert rt >= 0
 
     @pytest.mark.asyncio
@@ -235,7 +240,7 @@ class TestOpenAIPlayerMakeMove:
 
         with patch.object(player.client.chat.completions, 'create',
                           new=AsyncMock(return_value=mock_resp)):
-            _, _, _, rt = await player.make_move(view, [], [])
+            _, _, rt = await player.make_move(view, [])
 
         assert isinstance(rt, int)
         assert rt >= 0
@@ -248,7 +253,7 @@ class TestOpenAIPlayerMakeMove:
 
         with patch.object(player.client.chat.completions, 'create',
                           new=AsyncMock(return_value=mock_resp)):
-            row, col, msg, rt = await player.make_move(view, [], [], max_retries=2)
+            row, col, rt = await player.make_move(view, [], max_retries=2)
 
         # Fallback to random — result must still be a valid coordinate
         assert 0 <= row <= 9
@@ -262,7 +267,7 @@ class TestOpenAIPlayerMakeMove:
 
         with patch.object(player.client.chat.completions, 'create',
                           new=AsyncMock(return_value=mock_resp)):
-            row, col, _, _ = await player.make_move(view, [], [], max_retries=2)
+            row, col, _ = await player.make_move(view, [], max_retries=2)
 
         assert 0 <= row <= 9 and 0 <= col <= 9
 
@@ -273,7 +278,7 @@ class TestOpenAIPlayerMakeMove:
 
         with patch.object(player.client.chat.completions, 'create',
                           new=AsyncMock(side_effect=Exception("timeout"))):
-            row, col, _, _ = await player.make_move(view, [], [], max_retries=1)
+            row, col, _ = await player.make_move(view, [], max_retries=1)
 
         assert 0 <= row <= 9 and 0 <= col <= 9
 
@@ -285,9 +290,10 @@ class TestOpenAIPlayerMakeMove:
 
         with patch.object(player.client.chat.completions, 'create',
                           new=AsyncMock(return_value=mock_resp)):
-            _, _, msg, _ = await player.make_move(view, [], [], max_retries=1)
+            row, col, rt = await player.make_move(view, [], max_retries=1)
 
-        assert isinstance(msg, str) and len(msg) > 0
+        # Fallback to random — result must still be valid coordinates
+        assert 0 <= row <= 9 and 0 <= col <= 9
 
     @pytest.mark.asyncio
     async def test_already_shot_cell_in_response_falls_back(self):
@@ -304,7 +310,7 @@ class TestOpenAIPlayerMakeMove:
                           new=AsyncMock(return_value=mock_resp)):
             # The player would parse (3,5) as valid JSON — game engine rejects it
             # but the LLM client itself accepts it since it only checks 0-9
-            row, col, _, _ = await player.make_move(view, [], [], max_retries=1)
+            row, col, _ = await player.make_move(view, [], max_retries=1)
         # Either (3,5) or a random fallback — both valid coordinates
         assert 0 <= row <= 9 and 0 <= col <= 9
 
@@ -339,11 +345,10 @@ class TestAnthropicPlayerMakeMove:
 
         with patch.object(player.client.messages, 'create',
                           new=AsyncMock(return_value=mock_resp)):
-            row, col, msg, rt = await player.make_move(view, [], [])
+            row, col, rt = await player.make_move(view, [])
 
         assert row == 4
         assert col == 7
-        assert "Locked" in msg
 
     @pytest.mark.asyncio
     async def test_invalid_response_falls_back_to_random(self):
@@ -353,7 +358,7 @@ class TestAnthropicPlayerMakeMove:
 
         with patch.object(player.client.messages, 'create',
                           new=AsyncMock(return_value=mock_resp)):
-            row, col, _, _ = await player.make_move(view, [], [], max_retries=2)
+            row, col, _ = await player.make_move(view, [], max_retries=2)
 
         assert 0 <= row <= 9 and 0 <= col <= 9
 
@@ -366,7 +371,7 @@ class TestAnthropicPlayerMakeMove:
 
         with patch.object(player.client.messages, 'create',
                           new=AsyncMock(return_value=resp)):
-            row, col, _, _ = await player.make_move(view, [], [], max_retries=1)
+            row, col, _ = await player.make_move(view, [], max_retries=1)
 
         assert 0 <= row <= 9 and 0 <= col <= 9
 
@@ -382,26 +387,206 @@ class TestBuildPrompt:
 
     def test_prompt_contains_own_board(self):
         view = make_hidden_view()
-        prompt = self.player._build_prompt(view, [], [])
+        prompt = self.player._build_prompt(view, [])
         assert view.own_board_ascii in prompt
 
     def test_prompt_contains_opponent_board(self):
         view = make_hidden_view()
-        prompt = self.player._build_prompt(view, [], [])
+        prompt = self.player._build_prompt(view, [])
         assert view.opponent_board_ascii in prompt
 
     def test_prompt_contains_json_instruction(self):
         view = make_hidden_view()
-        prompt = self.player._build_prompt(view, [], [])
+        prompt = self.player._build_prompt(view, [])
         assert "row" in prompt and "col" in prompt
 
     def test_prompt_contains_shot_stats(self):
         view = make_hidden_view()
-        prompt = self.player._build_prompt(view, [], [])
+        prompt = self.player._build_prompt(view, [])
         assert str(view.shots_fired) in prompt
 
     def test_prompt_includes_recent_shot_history(self):
         view = make_hidden_view()
         shot = Shot(row=2, col=3, result=ShotResult.MISS)
-        prompt = self.player._build_prompt(view, [shot], [])
+        prompt = self.player._build_prompt(view, [shot])
         assert "MISS" in prompt or "miss" in prompt.lower()
+
+
+# =============================================================================
+# FoundryPlayer init
+# =============================================================================
+
+@pytest.mark.skipif(FoundryPlayer is None, reason="FoundryPlayer not yet implemented")
+class TestFoundryPlayerInit:
+
+    def test_raises_if_endpoint_not_set(self):
+        with patch.dict('os.environ', {}, clear=True):
+            import os as _os
+            _os.environ.pop('AZURE_FOUNDRY_ENDPOINT', None)
+            with patch('backend.llm_client.AzureCliCredential'):
+                with pytest.raises(ValueError, match="AZURE_FOUNDRY_ENDPOINT"):
+                    FoundryPlayer(model="foundry/gpt-4.1", player_name="GPT", player_id="player1")
+
+    def test_initialises_with_endpoint(self):
+        with patch.dict('os.environ', {'AZURE_FOUNDRY_ENDPOINT': 'https://test.openai.azure.com/'}):
+            with patch('backend.llm_client.AzureCliCredential'):
+                with patch('backend.llm_client.AsyncOpenAI'):
+                    player = FoundryPlayer(model="foundry/gpt-4.1", player_name="GPT", player_id="player1")
+        assert player is not None
+
+    def test_model_name_strips_foundry_prefix(self):
+        with patch.dict('os.environ', {'AZURE_FOUNDRY_ENDPOINT': 'https://test.openai.azure.com/'}):
+            with patch('backend.llm_client.AzureCliCredential'):
+                with patch('backend.llm_client.AsyncOpenAI'):
+                    player = FoundryPlayer(model="foundry/gpt-4.1", player_name="GPT", player_id="player1")
+        assert player.model_name == "gpt-4.1"
+
+    def test_model_name_strips_foundry_prefix_grok(self):
+        with patch.dict('os.environ', {'AZURE_FOUNDRY_ENDPOINT': 'https://test.openai.azure.com/'}):
+            with patch('backend.llm_client.AzureCliCredential'):
+                with patch('backend.llm_client.AsyncOpenAI'):
+                    player = FoundryPlayer(model="foundry/grok-3", player_name="Grok", player_id="player2")
+        assert player.model_name == "grok-3"
+
+
+# =============================================================================
+# FoundryPlayer.make_move — mocked
+# =============================================================================
+
+@pytest.mark.skipif(FoundryPlayer is None, reason="FoundryPlayer not yet implemented")
+class TestFoundryPlayerMakeMove:
+
+    def _make_foundry_player(self):
+        with patch.dict('os.environ', {'AZURE_FOUNDRY_ENDPOINT': 'https://test.openai.azure.com/'}):
+            with patch('backend.llm_client.AzureCliCredential'):
+                with patch('backend.llm_client.AsyncOpenAI'):
+                    player = FoundryPlayer(model="foundry/gpt-4.1", player_name="GPT-4.1", player_id="player1")
+        # Pre-warm token cache so _ensure_token() is a no-op in tests.
+        player._cached_token = "test-bearer-token"
+        player._token_expires_at = time.time() + 3600
+        return player
+
+    def _mock_response(self, content: str):
+        """Create a mock chat completions response with choices[0].message.content."""
+        choice = MagicMock()
+        choice.message.content = content
+        resp = MagicMock()
+        resp.choices = [choice]
+        return resp
+
+    @pytest.mark.asyncio
+    async def test_valid_response_returns_parsed_move(self):
+        player = self._make_foundry_player()
+        view = make_hidden_view()
+        mock_resp = self._mock_response('{"row": 3, "col": 5, "message": "Fire!"}')
+
+        with patch.object(player.client.chat.completions, 'create',
+                          new=AsyncMock(return_value=mock_resp)):
+            row, col, rt = await player.make_move(view, [])
+
+        assert row == 3
+        assert col == 5
+        assert rt >= 0
+
+    @pytest.mark.asyncio
+    async def test_response_time_is_recorded(self):
+        player = self._make_foundry_player()
+        view = make_hidden_view()
+        mock_resp = self._mock_response('{"row": 0, "col": 0, "message": "Go!"}')
+
+        with patch.object(player.client.chat.completions, 'create',
+                          new=AsyncMock(return_value=mock_resp)):
+            _, _, rt = await player.make_move(view, [])
+
+        assert isinstance(rt, int)
+        assert rt >= 0
+
+    @pytest.mark.asyncio
+    async def test_invalid_json_falls_back_to_random(self):
+        player = self._make_foundry_player()
+        view = make_hidden_view()
+        mock_resp = self._mock_response("not valid json at all")
+
+        with patch.object(player.client.chat.completions, 'create',
+                          new=AsyncMock(return_value=mock_resp)):
+            row, col, rt = await player.make_move(view, [], max_retries=2)
+
+        assert 0 <= row <= 9
+        assert 0 <= col <= 9
+
+    @pytest.mark.asyncio
+    async def test_out_of_bounds_response_falls_back_to_random(self):
+        player = self._make_foundry_player()
+        view = make_hidden_view()
+        mock_resp = self._mock_response('{"row": 99, "col": 99, "message": "Far!"}')
+
+        with patch.object(player.client.chat.completions, 'create',
+                          new=AsyncMock(return_value=mock_resp)):
+            row, col, _ = await player.make_move(view, [], max_retries=2)
+
+        assert 0 <= row <= 9 and 0 <= col <= 9
+
+    @pytest.mark.asyncio
+    async def test_api_exception_falls_back_to_random(self):
+        player = self._make_foundry_player()
+        view = make_hidden_view()
+
+        with patch.object(player.client.chat.completions, 'create',
+                          new=AsyncMock(side_effect=Exception("timeout"))):
+            row, col, _ = await player.make_move(view, [], max_retries=1)
+
+        assert 0 <= row <= 9 and 0 <= col <= 9
+
+    @pytest.mark.asyncio
+    async def test_fallback_message_on_failure(self):
+        player = self._make_foundry_player()
+        view = make_hidden_view()
+        mock_resp = self._mock_response("garbage")
+
+        with patch.object(player.client.chat.completions, 'create',
+                          new=AsyncMock(return_value=mock_resp)):
+            row, col, rt = await player.make_move(view, [], max_retries=1)
+
+        # Fallback to random — result must still be valid coordinates
+        assert 0 <= row <= 9 and 0 <= col <= 9
+
+    def test_model_name_strips_prefix(self):
+        player = self._make_foundry_player()
+        assert player.model_name == "gpt-4.1"
+
+    def test_missing_endpoint_raises_value_error(self):
+        import os as _os
+        _os.environ.pop('AZURE_FOUNDRY_ENDPOINT', None)
+        with patch('backend.llm_client.AzureCliCredential'):
+            with pytest.raises(ValueError, match="AZURE_FOUNDRY_ENDPOINT"):
+                FoundryPlayer(model="foundry/gpt-4.1", player_name="GPT", player_id="player1")
+
+
+# =============================================================================
+# create_llm_player factory
+# =============================================================================
+
+class TestCreateLLMPlayer:
+
+    def test_openai_prefix_returns_openai_player(self):
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}):
+            from backend.llm_client import create_llm_player
+            player = create_llm_player("openai/gpt-4o", "GPT-4o", "player1")
+        assert isinstance(player, OpenAIPlayer)
+
+    def test_anthropic_prefix_returns_anthropic_player(self):
+        with patch.dict('os.environ', {'ANTHROPIC_API_KEY': 'test-key'}):
+            from backend.llm_client import create_llm_player
+            player = create_llm_player("anthropic/claude-3-5-sonnet-20241022", "Claude", "player2")
+        assert isinstance(player, AnthropicPlayer)
+
+    @pytest.mark.skipif(FoundryPlayer is None, reason="FoundryPlayer not yet implemented")
+    def test_foundry_prefix_returns_foundry_player(self):
+        with patch.dict('os.environ', {'AZURE_FOUNDRY_ENDPOINT': 'https://test.openai.azure.com/'}):
+            with patch('backend.llm_client.AzureCliCredential'):
+                with patch('backend.llm_client.AsyncOpenAI'):
+                    from backend.llm_client import create_llm_player
+                    player = create_llm_player("foundry/gpt-4.1", "GPT-4.1", "player1")
+        assert isinstance(player, FoundryPlayer)
+
+

@@ -288,12 +288,6 @@ body::before {
 }
 .blog-entry.miss .blog-entry-text { color: var(--text-dim); }
 
-.blog-entry.chat {
-    border-left-color: #00cc88;
-    background: rgba(0, 204, 136, 0.04);
-}
-.blog-entry.chat .blog-entry-text { color: #44ddaa; font-style: italic; }
-
 .blog-entry.victory {
     border-left-color: gold;
     background: rgba(255, 215, 0, 0.07);
@@ -382,6 +376,23 @@ body::before {
 .title-fighter {
     color: var(--cyan);
     text-shadow: var(--glow-cyan);
+}
+
+/* Battle clock — shown to right of title anchors when battle is active */
+.battle-clock {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: var(--cyan);
+    text-shadow: var(--glow-cyan);
+    min-width: 64px;
+    margin-left: 14px;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+}
+.battle-clock.running {
+    opacity: 1;
 }
 
 /* =============================================================================
@@ -1062,118 +1073,6 @@ body::before {
 }
 
 /* =============================================================================
-   Chat Panel
-   ============================================================================= */
-
-.chat-panel {
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    height: 140px;
-}
-
-.chat-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-}
-
-.chat-icon { font-size: 1.2rem; }
-
-.chat-title {
-    font-family: var(--font-display);
-    font-size: 1.1rem;
-    font-weight: 700;
-    letter-spacing: 1px;
-    color: var(--text-secondary);
-    flex: 1;
-}
-
-.chat-live-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--text-muted);
-    transition: var(--normal);
-}
-
-.chat-live-dot.live {
-    background: var(--cyan);
-    box-shadow: 0 0 8px var(--cyan);
-    animation: dotPulse 1.5s ease-in-out infinite;
-}
-
-.chat-feed {
-    flex: 1;
-    overflow-y: auto;
-    padding: 6px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    scroll-behavior: smooth;
-}
-
-.chat-message {
-    padding: 4px 8px;
-    border-radius: 5px;
-    animation: chatSlide 0.3s ease-out;
-    position: relative;
-}
-
-@keyframes chatSlide {
-    from { opacity: 0; transform: translateY(6px); }
-    to   { opacity: 1; transform: translateY(0); }
-}
-
-.chat-message.player1 {
-    background: rgba(0, 170, 255, 0.06);
-    border-left: 3px solid var(--cyan);
-    margin-right: 20px;
-}
-
-.chat-message.player2 {
-    background: rgba(0, 170, 255, 0.08);
-    border-left: 3px solid var(--teal);
-    margin-left: 20px;
-}
-
-.chat-message.system {
-    display: none;
-}
-
-.chat-sender {
-    font-family: var(--font-display);
-    font-size: 1.1rem;
-    font-weight: 700;
-    letter-spacing: 1px;
-    color: var(--cyan);
-    margin-bottom: 2px;
-}
-
-.chat-message.player2 .chat-sender { color: var(--teal); }
-
-.chat-text {
-    font-family: var(--font-mono);
-    font-size: 1.08rem;
-    color: var(--text-secondary);
-    line-height: 1.4;
-    word-break: break-word;
-}
-
-.chat-time {
-    font-family: var(--font-mono);
-    font-size: 1.2rem;
-    color: var(--text-muted);
-    margin-top: 2px;
-}
-
-/* =============================================================================
    Control Panel
    ============================================================================= */
 
@@ -1557,13 +1456,9 @@ body::before {
         height: auto;
     }
 
-    .chat-panel, .control-panel {
+    .control-panel {
         height: auto;
         max-height: 220px;
-    }
-
-    .control-panel {
-        min-width: 0;
     }
 
     .model-selectors {
@@ -1647,24 +1542,4 @@ body::before {
 @keyframes tickerScroll {
     0%   { transform: translateX(100vw); }
     100% { transform: translateX(-100%); }
-}
-
-/* Sender name styling */
-.chat-sender {
-    font-family: var(--font-display);
-    font-size: 1.08rem;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-    color: var(--cyan);
-    margin-bottom: 2px;
-}
-
-.chat-message.player2 .chat-sender { color: var(--teal); }
-
-.chat-text {
-    font-family: var(--font-mono);
-    font-size: 1.2rem;
-    color: var(--text-primary);
-    line-height: 1.4;
-    word-break: break-word;
 }

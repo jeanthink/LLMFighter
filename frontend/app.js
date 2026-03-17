@@ -7,7 +7,6 @@
  *   WebSocketManager — manages WS connection with auto-reconnect
  *   BoardRenderer    — renders and updates the 10x10 grids
  *   MetricsDisplay   — updates all metric panels
- *   ChatFeed         — manages the scrolling combat chat
  *   Controls         — start/restart UI, model selection
  *   EffectsEngine    — canvas missile arcs + DOM explosion/splash particles
  */
@@ -288,6 +287,82 @@ class BoardRenderer {
                 cell.dataset.shipName = ship.name || '';
             });
         });
+        this.renderShipImages(boardId, ships);
+    }
+
+    /** Generate top-down SVG ship silhouette for the given ship name and orientation */
+    static _shipSVG(shipName, isHorizontal) {
+        // All paths designed for viewBox "0 0 500 100" (horizontal)
+        const shapes = {
+            Carrier:    { hull: 'M 10,35 L 455,18 L 492,50 L 455,82 L 10,65 Z',       deck: 'M 85,28 L 375,21 L 375,79 L 85,72 Z' },
+            Battleship: { hull: 'M 10,33 L 388,16 L 428,50 L 388,84 L 10,67 Z',       deck: 'M 75,26 L 315,19 L 315,81 L 75,74 Z' },
+            Cruiser:    { hull: 'M 10,34 L 280,16 L 318,50 L 280,84 L 10,66 Z',       deck: 'M 65,27 L 228,20 L 228,80 L 65,73 Z' },
+            Submarine:  { hull: 'M 28,50 Q 28,14 72,14 L 258,14 Q 298,14 298,50 Q 298,86 258,86 L 72,86 Q 28,86 28,50 Z', deck: 'M 92,30 L 218,30 L 218,70 L 92,70 Z' },
+            Destroyer:  { hull: 'M 10,37 L 158,20 L 196,50 L 158,80 L 10,63 Z',       deck: 'M 45,32 L 132,25 L 132,75 L 45,68 Z' },
+        };
+        const s = shapes[shipName] || shapes['Cruiser'];
+        const W = 500, H = 100;
+
+        if (isHorizontal) {
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+                <path d="${s.hull}" fill="#5a7890" stroke="#90bcd8" stroke-width="6" stroke-linejoin="round"/>
+                <path d="${s.deck}" fill="#7090a8" stroke="none" opacity="0.8"/>
+            </svg>`;
+        } else {
+            // Rotate 90° CW into a tall viewBox (H×W).
+            // matrix(0,1,-1,0,H,0) maps (x,y) → (H-y, x), rotating the horizontal
+            // ship so the bow points downward within the new H×W canvas.
+            return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${H} ${W}" preserveAspectRatio="none">
+                <g transform="matrix(0,1,-1,0,${H},0)">
+                    <path d="${s.hull}" fill="#5a7890" stroke="#90bcd8" stroke-width="6" stroke-linejoin="round"/>
+                    <path d="${s.deck}" fill="#7090a8" stroke="none" opacity="0.8"/>
+                </g>
+            </svg>`;
+        }
+    }
+
+    /** Overlay semi-transparent ship silhouette images on the board using screen blend */
+    static renderShipImages(boardId, ships) {
+        const board = document.getElementById(boardId);
+        if (!board) return;
+
+        // Remove any stale overlays from a previous game
+        board.querySelectorAll('.ship-image-overlay').forEach(el => el.remove());
+
+        // Wait one frame so grid cells have been painted and have layout
+        requestAnimationFrame(() => {
+            const boardRect = board.getBoundingClientRect();
+
+            ships.forEach(ship => {
+                const positions = ship.positions || [];
+                if (positions.length < 1) return;
+
+                const isHorizontal = positions.length < 2 || positions[0][0] === positions[positions.length - 1][0];
+
+                const firstCell = this.getCell(boardId, positions[0][0], positions[0][1]);
+                const lastCell  = this.getCell(boardId, positions[positions.length - 1][0], positions[positions.length - 1][1]);
+                if (!firstCell || !lastCell) return;
+
+                const fr = firstCell.getBoundingClientRect();
+                const lr = lastCell.getBoundingClientRect();
+
+                const overlay = document.createElement('div');
+                overlay.className = 'ship-image-overlay';
+                overlay.style.cssText = `
+                    position: absolute;
+                    left: ${fr.left - boardRect.left}px;
+                    top: ${fr.top - boardRect.top}px;
+                    width: ${lr.right - fr.left}px;
+                    height: ${lr.bottom - fr.top}px;
+                    pointer-events: none;
+                    mix-blend-mode: screen;
+                    opacity: 0.5;
+                    z-index: 2;
+                `;
+                overlay.innerHTML = this._shipSVG(ship.name, isHorizontal);
+                board.appendChild(overlay);
+            });
+        });
     }
 
     /** Trigger shake animation on a group of cells (ship sunk celebration) */
@@ -547,86 +622,83 @@ class MetricsDisplay {
 }
 
 // =============================================================================
-// ChatFeed
+// Newsfeed — scrolling bottom bar styled as a live news broadcast ticker
 // =============================================================================
 
-class ChatFeed {
-    constructor() {
-        this.feed    = document.getElementById('chat-feed');
-        this.liveDot = document.querySelector('.chat-live-dot');
-    }
-
-    setLive(live) {
-        if (this.liveDot) this.liveDot.classList.toggle('live', live);
-    }
-
-    addMessage(player, playerName, message, timestamp) {
-        if (!this.feed) return;
-
-        const msg = document.createElement('div');
-        msg.className = `chat-message ${player}`;
-
-        if (player !== 'system') {
-            const sender = document.createElement('div');
-            sender.className = 'chat-sender';
-            sender.textContent = playerName || player;
-            msg.appendChild(sender);
-        }
-
-        const text = document.createElement('div');
-        text.className = 'chat-text';
-        text.textContent = message;
-        msg.appendChild(text);
-
-        const time = document.createElement('div');
-        time.className = 'chat-time';
-        time.textContent = this._formatTime(timestamp);
-        msg.appendChild(time);
-
-        this.feed.appendChild(msg);
-        this._scroll();
-    }
-
-    _scroll() {
-        if (this.feed) {
-            this.feed.scrollTop = this.feed.scrollHeight;
-        }
-    }
-
-    _formatTime(timestamp) {
-        if (!timestamp) return new Date().toLocaleTimeString('en-US', { hour12: false });
-        const d = new Date(timestamp);
-        return isNaN(d) ? new Date().toLocaleTimeString('en-US', { hour12: false })
-                        : d.toLocaleTimeString('en-US', { hour12: false });
-    }
-}
-
-// =============================================================================
-// BattleTicker — scrolling bottom bar for battle events
-// =============================================================================
-
-class BattleTicker {
+class Newsfeed {
     constructor() {
         this.el = document.getElementById('battle-ticker');
         this._messages = [];
+        this._statCallCount = 0;
+
+        // Pre-load dramatic standby headlines so the ticker scrolls from the start
+        const standby = [
+            '📡 LIVE COVERAGE — LLM BATTLESHIP SIMULATOR · AI Warfare Correspondent Network',
+            '🔴 BREAKING — Two advanced AI systems are preparing for naval engagement · Stand by',
+            '🎖️ ANALYSIS — Experts predict unprecedented display of machine tactical intelligence in tonight\'s battle',
+            '⚓ DEVELOPING — Fleet commanders receiving final grid positioning data · Engagement imminent',
+            '📊 INTELLIGENCE BRIEF — Both neural networks fully armed and awaiting orders · World watching',
+            '🚨 LIVE — No shots fired yet · Analysts confirm tension at highest recorded levels',
+        ];
+        standby.forEach(m => this._messages.push(m));
+        this._render();
     }
 
+    /** Push a single news headline — replaces the old plain-text push */
     push(msg) {
         this._messages.push(msg);
-        if (this._messages.length > 30) this._messages.shift();
+        if (this._messages.length > 50) this._messages.shift();
         this._render();
+    }
+
+    /** Pick a random item from an array — for headline variety */
+    _pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    /** Called on every metrics_update — auto-generates rotating live-correspondent stat headlines */
+    updateStats(p1name, p2name, p1m, p2m) {
+        this._statCallCount++;
+        if (this._statCallCount % 2 !== 0) return;   // every 2nd update
+
+        const p1prob  = (p1m.win_probability ?? 50).toFixed(1);
+        const p2prob  = (p2m.win_probability ?? 50).toFixed(1);
+        const p1shots = p1m.shots_fired ?? 0;
+        const p2shots = p2m.shots_fired ?? 0;
+        const p1hits  = p1m.hits ?? 0;
+        const p2hits  = p2m.hits ?? 0;
+        const p1acc   = (p1m.accuracy ?? 0).toFixed(0);
+        const p2acc   = (p2m.accuracy ?? 0).toFixed(0);
+        const p1sunk  = p1m.ships_lost ?? p1m.ships_sunk ?? 0;
+        const p2sunk  = p2m.ships_lost ?? p2m.ships_sunk ?? 0;
+        const total   = p1shots + p2shots;
+        const totalHits = p1hits + p2hits;
+        const leader  = parseFloat(p1prob) >= parseFloat(p2prob) ? p1name : p2name;
+        const trailer = parseFloat(p1prob) >= parseFloat(p2prob) ? p2name : p2name;
+        const leadPct = Math.max(parseFloat(p1prob), parseFloat(p2prob)).toFixed(1);
+        const trailPct = Math.min(parseFloat(p1prob), parseFloat(p2prob)).toFixed(1);
+
+        const templates = [
+            `🚨 BREAKING — ${leader} leads this engagement with a ${leadPct}% win probability, sources confirm`,
+            `📡 OUR CORRESPONDENT REPORTS — ${p1name}: ${p1shots} shells fired, ${p1hits} hits (${p1acc}% accuracy) · ${p2name}: ${p2shots} shells, ${p2hits} hits (${p2acc}% accuracy)`,
+            `⚡ DEVELOPING — ${total} rounds exchanged so far in this extraordinary AI naval engagement`,
+            `💥 BATTLEFIELD ANALYSIS — ${totalHits} confirmed hits out of ${total} shells fired · Accuracy battle heating up`,
+            `🚢 FLEET INTELLIGENCE — ${p1name} has neutralised ${p1sunk} vessels · ${p2name} reports ${p2sunk} losses · Battle rages on`,
+            `📊 LIVE PROBABILITY — ${p1name}: ${p1prob}%  ·  ${p2name}: ${p2prob}% · Our analysts are watching every move`,
+            `🎖️ STRATEGIC UPDATE — ${leader} maintains tactical advantage (${leadPct}%) while ${trailer} fights back at ${trailPct}%`,
+            `🔴 LIVE — Sources inside naval command confirm ${p1name} has fired ${p1shots} rounds against ${p2name}'s ${p2shots} · ${leader} pulling ahead`,
+        ];
+
+        const idx = Math.floor(this._statCallCount / 2) % templates.length;
+        this.push(templates[idx]);
     }
 
     _render() {
         if (!this.el) return;
-        const text = this._messages.join('   ◆   ');
+        const text = this._messages.join('     ◆     ');
         this.el.textContent = text;
-        // Reset animation so new text starts from the right each time
         this.el.style.animation = 'none';
         void this.el.offsetWidth;
-        const duration = Math.max(14, text.length * 0.16);
+        const duration = Math.max(20, text.length * 0.13);
         this.el.style.animation = `tickerScroll ${duration}s linear`;
-        // When animation ends, replay if there are messages
         this.el.onanimationend = () => {
             if (this._messages.length > 0) this._render();
         };
@@ -807,10 +879,12 @@ class LLMBattleshipApp {
         this.state   = new GameState();
         this.queue   = new AnimationQueue();
         this.wsm     = new WebSocketManager((msg) => this._handleMessage(msg));
-        this.chat    = new ChatFeed();
-        this.ticker  = new BattleTicker();
+        this.ticker  = new Newsfeed();
         this.log     = new BattleLog();
         this.effects = new EffectsEngine();
+        this._clockInterval = null;
+        this._clockStart    = null;
+        this._clockEl       = document.getElementById('battle-clock');
     }
 
     init() {
@@ -828,6 +902,32 @@ class LLMBattleshipApp {
 
         Controls.setStatusBar('AWAITING ORDERS');
         console.log('[LLM Battleship Sim] Frontend initialized');
+    }
+
+    // -------------------------------------------------------------------------
+    // Battle clock
+    // -------------------------------------------------------------------------
+
+    _startClock() {
+        this._stopClock();
+        this._clockStart = Date.now();
+        if (this._clockEl) {
+            this._clockEl.classList.add('running');
+        }
+        this._clockInterval = setInterval(() => {
+            const elapsed = Math.floor((Date.now() - this._clockStart) / 1000);
+            const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
+            const ss = String(elapsed % 60).padStart(2, '0');
+            if (this._clockEl) this._clockEl.textContent = `${mm}:${ss}`;
+        }, 1000);
+    }
+
+    _stopClock() {
+        if (this._clockInterval) {
+            clearInterval(this._clockInterval);
+            this._clockInterval = null;
+        }
+        if (this._clockEl) this._clockEl.classList.remove('running');
     }
 
     // -------------------------------------------------------------------------
@@ -917,7 +1017,7 @@ class LLMBattleshipApp {
 
             this.state.status = 'playing';
             Controls.setStatusBar('BATTLE IN PROGRESS', 'active');
-            this.chat.setLive(true);
+            this._startClock();
             this.ticker.push('⚔️ Battle commenced! May the best AI win.');
             this.log.add('system', '⚔️', 'Battle commenced — may the best AI win');
 
@@ -939,10 +1039,10 @@ class LLMBattleshipApp {
         switch (data.type) {
             case 'game_started':   this._onGameStarted(data);   break;
             case 'move_made':      this._onMoveMade(data);       break;
-            case 'chat_message':   this._onChatMessage(data);    break;
             case 'metrics_update': this._onMetricsUpdate(data);  break;
             case 'game_over':      this._onGameOver(data);       break;
             case 'error':          this._onError(data);          break;
+            case 'api_status':     this._onAPIStatus(data);      break;
             default:
                 console.warn('[WS] Unknown message type:', data.type);
         }
@@ -982,16 +1082,28 @@ class LLMBattleshipApp {
     _onMoveMade(data) {
         const { player, row, col, result, ship_name, ship_sunk, next_player, turn_number } = data;
 
-        // Board to show the shot on = opponent's board
         const targetBoard   = player === 'player1' ? 'board2' : 'board1';
-        // Attacker's board (for missile origin)
         const attackerBoard = player === 'player1' ? 'board1' : 'board2';
-        // Whose ship got hit/sunk
         const defenderId    = player === 'player1' ? 'player2' : 'player1';
 
-        // Enqueue this move's animation
+        const isSunk = result === 'sunk' || ship_sunk;
+        const attackerName = player === 'player1'
+            ? (this.state.player1?.name || 'Player 1')
+            : (this.state.player2?.name || 'Player 2');
+        const colLabel = COL_LABELS[col] || col;
+        const rowLabel = ROW_LABELS[row] || (row + 1);
+
+        // Add to battle log IMMEDIATELY — don't wait for animation
+        if (isSunk && ship_name) {
+            this.log.add('sunk', '💀', `${attackerName} sinks the ${ship_name}!`);
+        } else if (result === 'hit') {
+            this.log.add('hit', '🔥', `${attackerName} scores a hit at ${colLabel}${rowLabel}`);
+        } else {
+            this.log.add('miss', '💧', `${attackerName} fires at ${colLabel}${rowLabel} — miss`);
+        }
+
+        // Enqueue visual animation separately
         this.queue.enqueue(async (done) => {
-            // Get positions for missile arc
             const fromBoardEl = document.getElementById(attackerBoard);
             const fromRect = fromBoardEl?.getBoundingClientRect();
             const from = fromRect
@@ -1000,56 +1112,36 @@ class LLMBattleshipApp {
 
             const to = BoardRenderer.getCellCenter(targetBoard, row, col);
 
-            // 1. Missile arc
             await this.effects.fireMissile(from.x, from.y, to.x, to.y);
 
-            // 2. Update cell state
-            const isSunk = result === 'sunk' || ship_sunk;
             if (result === 'hit' || result === 'sunk') {
                 BoardRenderer.applyHit(targetBoard, row, col, isSunk);
             } else {
                 BoardRenderer.applyMiss(targetBoard, row, col);
             }
 
-            // 3. Play impact effect
             if (result === 'hit' || result === 'sunk') {
                 await this.effects.explode(to.x, to.y);
             } else {
                 await this.effects.splash(to.x, to.y);
             }
 
-            // 4. Ship sunk: update fleet panel
             if (isSunk && ship_name) {
                 Controls.markShipSunk(defenderId, ship_name);
                 if (data.ship_positions) {
                     BoardRenderer.markShipSunk(targetBoard, data.ship_positions);
                 }
-                const attackerName = player === 'player1'
-                    ? (this.state.player1?.name || 'Player 1')
-                    : (this.state.player2?.name || 'Player 2');
                 this.ticker.push(`💀 ${ship_name} DESTROYED! ${attackerName} scores a kill!`);
-                this.log.add('sunk', '💀', `${attackerName} sinks the ${ship_name}!`);
+            } else if (result === 'hit') {
+                this.ticker.push(`🔥 ${attackerName} hits at ${colLabel}${rowLabel}!`);
             } else {
-                const colLabel = COL_LABELS[col] || col;
-                const rowLabel = ROW_LABELS[row] || (row + 1);
-                const attackerName = player === 'player1'
-                    ? (this.state.player1?.name || 'P1')
-                    : (this.state.player2?.name || 'P2');
-                if (result === 'hit') {
-                    this.ticker.push(`🔥 ${attackerName} hits at ${colLabel}${rowLabel}!`);
-                    this.log.add('hit', '🔥', `${attackerName} scores a hit at ${colLabel}${rowLabel}`);
-                } else {
-                    this.ticker.push(`💧 ${attackerName} misses at ${colLabel}${rowLabel}`);
-                    this.log.add('miss', '💧', `${attackerName} fires at ${colLabel}${rowLabel} — miss`);
-                }
+                this.ticker.push(`💧 ${attackerName} misses at ${colLabel}${rowLabel}`);
             }
 
-            // 5. Update game state
             this.state.applyMove(player, row, col, result, ship_name, isSunk);
             this.state.currentPlayer = next_player;
             this.state.turnNumber    = turn_number || this.state.turnNumber + 1;
 
-            // 6. Update turn display
             const nextName = next_player === 'player1'
                 ? (this.state.player1?.name || 'Player 1')
                 : (this.state.player2?.name || 'Player 2');
@@ -1060,31 +1152,26 @@ class LLMBattleshipApp {
         });
     }
 
-    _onChatMessage(data) {
-        const playerName = data.player === 'player1'
-            ? (this.state.player1?.name || 'Player 1')
-            : (this.state.player2?.name || 'Player 2');
-        this.chat.addMessage(data.player, data.player_name || playerName, data.message, data.timestamp);
-        // Trim to ~60 chars for the log
-        const preview = data.message.length > 60 ? data.message.slice(0, 57) + '…' : data.message;
-        this.log.add('chat', '💬', `${data.player_name || playerName}: "${preview}"`);
-    }
-
     _onMetricsUpdate(data) {
         if (data.player1) MetricsDisplay.update('player1', data.player1);
         if (data.player2) MetricsDisplay.update('player2', data.player2);
+        if (data.player1 && data.player2) {
+            const p1name = this.state.player1?.name || 'Player 1';
+            const p2name = this.state.player2?.name || 'Player 2';
+            this.ticker.updateStats(p1name, p2name, data.player1, data.player2);
+        }
     }
 
     _onGameOver(data) {
         this.state.status = 'finished';
         this.wsm.disconnect();
+        this._stopClock();
 
         this.queue.enqueue(async (done) => {
             Controls.setStatusBar(`VICTORY: ${data.winner_name || 'Unknown'}`, 'finished');
             Controls.setActiveTurn(null);
             Controls.setTurnDisplay(null, null);
             Controls.setDeployButtonState(false);
-            this.chat.setLive(false);
 
             this.ticker.push(`🏆 ${data.winner_name} wins in ${data.total_turns} turns! ${data.reason || ''}`);
             this.log.add('victory', '🏆', `${data.winner_name} wins in ${data.total_turns} turns!`);
@@ -1102,6 +1189,24 @@ class LLMBattleshipApp {
         console.error('[Game error]', data.message, data.details);
         this.ticker.push(`⚠️ ${data.message}`);
         this.log.add('alert', '⚠️', data.message);
+    }
+
+    _onAPIStatus(data) {
+        const { player_name, status, model, details, response_time_ms } = data;
+
+        const cfg = {
+            connecting: { icon: '🔌', label: 'Connecting to API',    type: 'system' },
+            retrying:   { icon: '🔄', label: 'Retrying',             type: 'hit'    },
+            success:    { icon: '✅', label: 'Response received',     type: 'system' },
+            error:      { icon: '❌', label: 'API error',             type: 'sunk'   },
+            fallback:   { icon: '⚠️', label: 'Fallback: random move', type: 'alert'  },
+        }[status] || { icon: '📡', label: status, type: 'system' };
+
+        let text = `${player_name} [${model}] — ${cfg.label}`;
+        if (response_time_ms) text += ` (${response_time_ms}ms)`;
+        if (details && (status === 'error' || status === 'fallback')) text += `: ${details}`;
+
+        this.log.add(cfg.type, cfg.icon, text);
     }
 
     // -------------------------------------------------------------------------
